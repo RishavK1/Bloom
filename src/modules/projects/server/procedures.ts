@@ -6,7 +6,9 @@ import { runAgentWithFallback } from "@/lib/ai-provider";
 import {  createTRPCRouter, protectedProcedure } from "@/trpc/init";
 import z from "zod";
 import { TRPCError } from "@trpc/server";
-import { consumeCredits } from "@/lib/usage";
+import { createGenerationService } from "@/lib/generations";
+import { dispatchGeneration } from "@/lib/generation-dispatch";
+import { GENERATION_FREE_POINTS, GENERATION_PRO_POINTS, GenerationRequestError } from "@/lib/generation-policy";
 import { createAgent } from "@inngest/agent-kit";
 
 const PROJECT_NAME_STOP_WORDS = new Set([
@@ -163,53 +165,35 @@ getOne : protectedProcedure
                 value: z.string()
                 .min(1, "Value is required")
                 .max(10000, "Value is too long"),
+                requestId: z.string().uuid().optional(),
 
             })
         )
         .mutation(async ({ input, ctx }) => {
 
             try {
-                await consumeCredits();
-
+                const requestId = input.requestId ?? crypto.randomUUID();
+                const existingRun = await prisma.generationRun.findUnique({
+                    where: { userId_requestId: { userId: ctx.auth.userId, requestId } },
+                    select: { id: true },
+                });
+                const projectName = existingRun ? undefined : await generateProjectName(input.value);
+                const submission = await createGenerationService(prisma).submit({
+                    value: input.value, requestId,
+                    userId: ctx.auth.userId, projectName,
+                    limit: ctx.auth.has({ plan: "pro" }) ? GENERATION_PRO_POINTS : GENERATION_FREE_POINTS,
+                });
+                await dispatchGeneration(submission.run, (event) => inngest.send(event));
+                return submission.project;
             } catch (error) {
-                if (error instanceof Error) {
-                    throw new TRPCError({
-                        code: "BAD_REQUEST",
-                        message: error.message,
-                    });
-                }else{
-                    throw new TRPCError({
-                        code: "TOO_MANY_REQUESTS",
-                        message: "You have reached the maximum number of requests. Please upgrade to a paid plan.",
-                    })
+                if (error instanceof GenerationRequestError) {
+                    throw new TRPCError({ code: error.code, message: error.message });
                 }
+                throw new TRPCError({
+                    code: "INTERNAL_SERVER_ERROR",
+                    message: "Your request could not be confirmed. Retry the same request; it will not charge twice.",
+                });
             }
-
-            // Generate smart project name based on user's prompt
-            const projectName = await generateProjectName(input.value);
-
-            const createdProject = await prisma.project.create({
-                data :{
-                    userId : ctx.auth.userId,
-                    name : projectName,
-                    messages :{
-                        create:{
-                            content : input.value,
-                            role : "USER",
-                            type : "RESULT",
-                        }
-                    }
-                }
-            })
-            
-            await inngest.send({
-                name: 'code.agent/run',
-                data: {
-                    value: input.value,
-                    projectId : createdProject.id,
-                }
-            })
-            return createdProject;
         }),
     delete: protectedProcedure
         .input(

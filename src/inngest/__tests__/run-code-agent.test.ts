@@ -63,6 +63,32 @@ describe("runCodeAgentWorkflow iteration continuity", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
+  it("keeps safety refusals non-refundable and releases their sandbox", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      promptFeedback: { blockReason: "SAFETY" },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { db } = makeDb(null);
+    const port = createFakeSandboxPort();
+    await expect(runCodeAgentWorkflow(
+      { projectId: "project-1", value: "request", fragmentId: null },
+      { sandboxPort: port, db },
+    )).rejects.toMatchObject({ code: "SAFETY_REFUSAL" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(port.killed).toEqual(port.created);
+  });
+
+  it("does not silently pick a newer base when a run persisted no base", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(geminiResponse({
+      summary: "done", response: "done", title: "Page", files: [{ path: "app/page.tsx", content: "page" }],
+    })));
+    const { db, findFirst } = makeDb(makeBaseFragment({ "unrelated.ts": "newer version" }));
+    await runCodeAgentWorkflow(
+      { projectId: "project-1", value: "request", fragmentId: null },
+      { sandboxPort: createFakeSandboxPort(), db },
+    );
+    expect(findFirst).not.toHaveBeenCalled();
+  });
 
   it("seeds the selected fragment and snapshots the complete source tree", async () => {
     const fetchMock = vi.fn(async () =>

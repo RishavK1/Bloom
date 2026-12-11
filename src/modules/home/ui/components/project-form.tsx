@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
 import { Button } from "@/components/ui/button";
 import { Form, FormField } from "@/components/ui/form";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { submissionKey } from "@/lib/submission-key";
 import { PROJECT_TEMPLATES } from "../../constants";
 import { useClerk } from "@clerk/nextjs";
 
@@ -22,6 +23,7 @@ const formSchema = z.object({
         .max(10000, "Message is too long"),
 });
 export const ProjectForm = () => {
+    const request = useRef<ReturnType<typeof submissionKey> | null>(null);
     const router = useRouter();
     const trpc = useTRPC();
     const clerk = useClerk();
@@ -34,6 +36,7 @@ export const ProjectForm = () => {
     });
     const createProject = useMutation(trpc.projects.create.mutationOptions({
         onSuccess: (data) => {
+            request.current = null;
             queryClient.invalidateQueries({ queryKey: trpc.projects.getMany.pathKey() });
             queryClient.invalidateQueries(trpc.usage.status.queryOptions());
             router.push(`/projects/${data.id}`);
@@ -50,9 +53,10 @@ export const ProjectForm = () => {
         }
     }))
     const onSubmit = async (values: z.infer<typeof formSchema>) => {
+        request.current = submissionKey(request.current, values.value);
         await createProject.mutateAsync({
             value: values.value,
-
+            requestId: request.current.id,
         });
     }
     const onSelect = (value: string)=>{

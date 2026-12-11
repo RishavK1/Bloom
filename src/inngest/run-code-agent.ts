@@ -23,6 +23,8 @@ import {
   resolveBaseFragment,
 } from "../lib/fragments";
 import { restoreFragment } from "../lib/restore-fragment";
+import { createRunsRepository } from "../lib/runs";
+import { GenerationPolicyError } from "../lib/generation-policy";
 import { createLogger, type Logger } from "../lib/logger";
 import type { SandboxHandle, SandboxPort } from "../lib/ports/sandbox";
 import {
@@ -42,7 +44,8 @@ interface AgentState {
 export interface RunCodeAgentInput {
   projectId: string;
   value: string;
-  fragmentId?: string;
+  fragmentId?: string | null;
+  runId?: string;
 }
 
 export interface RunCodeAgentResult {
@@ -90,6 +93,14 @@ const FILE_GENERATION_RESPONSE_SCHEMA = z.object({
 });
 
 function getGeminiResponseText(payload: unknown) {
+  const safety = payload as {
+    promptFeedback?: { blockReason?: string };
+    candidates?: Array<{ finishReason?: string }>;
+  };
+  if (safety?.promptFeedback?.blockReason ||
+      ["SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST"].includes(safety?.candidates?.[0]?.finishReason ?? "")) {
+    throw new GenerationPolicyError("SAFETY_REFUSAL");
+  }
   const text = (payload as {
     candidates?: Array<{
       content?: {
@@ -150,6 +161,7 @@ const FILE_GENERATION_JSON_SCHEMA = {
 
 async function fetchPerplexityJson(model: string, prompt: string) {
   const response = await fetch("https://api.perplexity.ai/chat/completions", {
+    signal: AbortSignal.timeout(45000),
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -177,6 +189,7 @@ async function fetchGeminiJson(model: string, prompt: string) {
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`,
     {
+      signal: AbortSignal.timeout(45000),
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -331,6 +344,7 @@ ${value}`;
         title: parsed.title,
       };
     } catch (error) {
+      if (error instanceof GenerationPolicyError) throw error;
       console.log(`[generateFilesWithoutTools] ${attempt.label} failed: ${error instanceof Error ? error.message : String(error)}`);
       lastError = error;
     }
@@ -541,16 +555,36 @@ export async function captureResultFiles(
 }
 
 export async function runCodeAgentWorkflow(
-  { projectId, value, fragmentId }: RunCodeAgentInput,
+  input: RunCodeAgentInput,
   deps: RunCodeAgentDeps = defaultDeps,
+): Promise<RunCodeAgentResult> {
+  const sandbox = await deps.sandboxPort.create(SANDBOX_TEMPLATE, {
+    timeoutMs: SANDBOX_TIMEOUT_MS,
+  });
+  try {
+    if (input.runId) {
+      await createRunsRepository(prisma).attachSandbox(input.runId, sandbox.id);
+    }
+    return await generateInSandbox(input, deps, sandbox);
+  } catch (error) {
+    await deps.sandboxPort.kill(sandbox.id).catch((cleanupError) =>
+      createLogger({ base: { projectId: input.projectId, runId: input.runId } })
+        .warn("failed generation sandbox cleanup failed", {
+          sandboxId: sandbox.id, error: String(cleanupError),
+        }),
+    );
+    throw error;
+  }
+}
+
+async function generateInSandbox(
+  { projectId, value, fragmentId, runId }: RunCodeAgentInput,
+  deps: RunCodeAgentDeps,
+  sandbox: SandboxHandle,
 ): Promise<RunCodeAgentResult> {
   const startedAt = Date.now();
   const logger = createLogger({
-    base: { projectId, fragmentId: fragmentId ?? null },
-  });
-
-  const sandbox = await deps.sandboxPort.create(SANDBOX_TEMPLATE, {
-    timeoutMs: SANDBOX_TIMEOUT_MS,
+    base: { projectId, runId: runId ?? null, fragmentId: fragmentId ?? null },
   });
   await sandbox.setTimeout(SANDBOX_TIMEOUT_MS);
 
@@ -558,16 +592,14 @@ export async function runCodeAgentWorkflow(
 
   await cleanupTemplateArtifacts(sandbox, logger);
 
-  const baseFragment = await resolveBaseFragment({
+  const baseFragment = fragmentId === null ? null : await resolveBaseFragment({
     db: deps.db,
     projectId,
     fragmentId,
   });
 
   if (fragmentId && !baseFragment) {
-    logger.warn("requested base fragment was not found in the project", {
-      requestedFragmentId: fragmentId,
-    });
+    throw new Error("The selected base fragment no longer exists");
   }
 
   const baseFiles = await restoreFragment(sandbox, baseFragment);
@@ -607,6 +639,7 @@ export async function runCodeAgentWorkflow(
         logger.info("tool agent served the run", { provider: attempt.label });
         break;
       } catch (error) {
+        if (error instanceof GenerationPolicyError) throw error;
         logger.warn("tool agent attempt failed", {
           provider: attempt.label,
           error: error instanceof Error ? error.message : String(error),

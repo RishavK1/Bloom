@@ -27,6 +27,7 @@ import { useAuth } from "@clerk/nextjs";
 import { ErrorBoundary } from "react-error-boundary";
 import { MessagesLoadingSpinner } from "../components/project-loading";
 import { cn } from "@/lib/utils";
+import { VersionActions } from "../components/version-actions";
 
 interface Props {
     projectId: string;
@@ -48,8 +49,9 @@ export const ProjectView = ({ projectId }: Props) => {
 
     return (
         <div className="h-screen flex flex-col">
+            {activeFragment && <VersionActions key={activeFragment.id} fragment={activeFragment} />}
             {/* Desktop View - Hidden on mobile */}
-            <div className="hidden md:block h-full">
+            <div className="hidden md:block flex-1 min-h-0">
                 <ResizablePanelGroup direction="horizontal">
                 <ResizablePanel
                     defaultSize={35}
@@ -119,7 +121,7 @@ export const ProjectView = ({ projectId }: Props) => {
             </div>
 
             {/* Mobile View - Hidden on desktop */}
-            <div className="md:hidden flex flex-col h-full">
+            <div className="md:hidden flex flex-col flex-1 min-h-0">
                 {/* Mobile Header */}
                 <div className="flex-none">
                     <ProjectHeader projectId={projectId} />
