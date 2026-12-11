@@ -74,7 +74,12 @@ export const MessagesContainer = ({ projectId, activeFragment, setActiveFragment
             <div className="relative p-2 pt-1">
                 <div className="absolute -top-6 left-0 right-0 h-6 bg-gradient-to-b from-transparent
                 to-background/70 pointer-events-none" />
-                <MessageForm projectId={projectId} quickActionPrompt={quickActionPrompt} onQuickActionUsed={() => setQuickActionPrompt("")} />
+                <MessageForm
+                    projectId={projectId}
+                    activeFragmentId={activeFragment?.id ?? null}
+                    quickActionPrompt={quickActionPrompt}
+                    onQuickActionUsed={() => setQuickActionPrompt("")}
+                />
             </div>
         </div>
     )

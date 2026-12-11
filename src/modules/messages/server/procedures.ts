@@ -39,6 +39,7 @@ export const messagesRouter = createTRPCRouter({
                     .min(1, "Message is required")
                     .max(10000, "Message is too long"),
                 projectId: z.string().min(1, "Project is required"),
+                fragmentId: z.string().min(1).optional(),
             })
         )
         .mutation(async ({ input, ctx }) => {
@@ -55,6 +56,28 @@ export const messagesRouter = createTRPCRouter({
                     message: "Project not found",
                 });
             }
+
+            if (input.fragmentId) {
+                const baseFragment = await prisma.fragment.findFirst({
+                    where: {
+                        id: input.fragmentId,
+                        message: {
+                            projectId: existingProject.id,
+                        },
+                    },
+                    select: {
+                        id: true,
+                    },
+                });
+
+                if (!baseFragment) {
+                    throw new TRPCError({
+                        code: "NOT_FOUND",
+                        message: "Fragment not found",
+                    });
+                }
+            }
+
             try {
                 await consumeCredits();
 
@@ -83,7 +106,8 @@ export const messagesRouter = createTRPCRouter({
                 name: 'code.agent/run',
                 data: {
                     value: input.value,
-                    projectId: input.projectId,
+                    projectId: existingProject.id,
+                    ...(input.fragmentId ? { fragmentId: input.fragmentId } : {}),
                 }
             })
             return createdMessage;

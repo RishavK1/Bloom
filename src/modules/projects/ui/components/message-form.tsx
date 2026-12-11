@@ -14,6 +14,7 @@ import { Usage } from "./usage";
 import { useRouter } from "next/navigation";
 interface Props {
     projectId: string;
+    activeFragmentId?: string | null;
     quickActionPrompt?: string;
     onQuickActionUsed?: () => void;
 }
@@ -23,7 +24,7 @@ const formSchema = z.object({
         .min(1, "Message is required")
         .max(10000, "Message is too long"),
 });
-export const MessageForm = ({ projectId, quickActionPrompt, onQuickActionUsed }: Props) => {
+export const MessageForm = ({ projectId, activeFragmentId, quickActionPrompt, onQuickActionUsed }: Props) => {
 
     const trpc = useTRPC();
     const router = useRouter();
@@ -68,7 +69,7 @@ export const MessageForm = ({ projectId, quickActionPrompt, onQuickActionUsed }:
         await createMessage.mutateAsync({
             value: values.value,
             projectId,
-
+            ...(activeFragmentId ? { fragmentId: activeFragmentId } : {}),
         });
     }
     const [isFocused, setIsFocused] = useState(false);
