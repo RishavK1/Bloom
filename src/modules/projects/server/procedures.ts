@@ -1,6 +1,7 @@
 import { inngest } from "@/inngest/client";
 import { GEMINI_FAST_MODELS, PERPLEXITY_FAST_MODELS } from "@/lib/ai-models";
 import { prisma } from "@/lib/db";
+import { releaseProjectPreviews } from "@/lib/previews";
 import { runAgentWithFallback } from "@/lib/ai-provider";
 import {  createTRPCRouter, protectedProcedure } from "@/trpc/init";
 import z from "zod";
@@ -230,6 +231,10 @@ getOne : protectedProcedure
                     message: "Project not found",
                 });
             }
+
+            // Cascading the delete removes the fragment rows that hold the
+            // sandbox ids, so the sandboxes have to be released first.
+            await releaseProjectPreviews({ projectId: input.id });
 
             await prisma.project.delete({
                 where: {

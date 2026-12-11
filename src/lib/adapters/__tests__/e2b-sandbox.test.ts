@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => {
   const files = {
     write: vi.fn(),
+    remove: vi.fn(),
     read: vi.fn(),
     list: vi.fn(),
   };
@@ -19,6 +20,7 @@ const mocks = vi.hoisted(() => {
   };
 
   return {
+    NotFoundError: class extends Error {},
     sandbox,
     files,
     commands,
@@ -32,11 +34,13 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock("e2b", () => ({
+  NotFoundError: mocks.NotFoundError,
   FileType: { FILE: "file", DIR: "dir" },
   Sandbox: mocks.Sandbox,
 }));
 
 import { e2bSandboxPort } from "../e2b-sandbox";
+import { SandboxNotFoundError } from "@/lib/ports/sandbox";
 
 describe("e2bSandboxPort", () => {
   beforeEach(() => {
@@ -76,6 +80,16 @@ describe("e2bSandboxPort", () => {
 
     expect(mocks.Sandbox.kill).toHaveBeenCalledWith("sbx_123");
     expect(mocks.Sandbox.betaPause).toHaveBeenCalledWith("sbx_123");
+  });
+
+  it("distinguishes missing sandboxes from transient provider failures", async () => {
+    mocks.Sandbox.connect.mockRejectedValueOnce(new mocks.NotFoundError("gone"));
+    await expect(e2bSandboxPort.connect("gone")).rejects.toBeInstanceOf(SandboxNotFoundError);
+    const failure = new Error("provider unavailable");
+    mocks.Sandbox.connect.mockRejectedValueOnce(failure);
+    await expect(e2bSandboxPort.connect("existing")).rejects.toBe(failure);
+    mocks.Sandbox.kill.mockRejectedValueOnce(new mocks.NotFoundError("gone"));
+    await expect(e2bSandboxPort.kill("gone")).rejects.toBeInstanceOf(SandboxNotFoundError);
   });
 
   it("writes files sequentially", async () => {

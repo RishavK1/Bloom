@@ -1,4 +1,5 @@
-import { FileType, Sandbox } from "e2b";
+import { FileType, NotFoundError, Sandbox } from "e2b";
+import { SandboxNotFoundError } from "@/lib/ports/sandbox";
 
 import type {
   SandboxCommandResult,
@@ -30,6 +31,10 @@ class E2BSandboxHandle implements SandboxHandle {
 
   readFile(path: string) {
     return this.sandbox.files.read(path);
+  }
+
+  async removeFiles(paths: readonly string[]) {
+    for (const path of paths) await this.sandbox.files.remove(path);
   }
 
   async listFiles(
@@ -99,7 +104,13 @@ export const e2bSandboxPort: SandboxPort = {
   },
 
   async connect(sandboxId, options = {}) {
-    const sandbox = await Sandbox.connect(sandboxId);
+    let sandbox: Sandbox;
+    try {
+      sandbox = await Sandbox.connect(sandboxId);
+    } catch (error) {
+      if (error instanceof NotFoundError) throw new SandboxNotFoundError(sandboxId);
+      throw error;
+    }
 
     if (options.timeoutMs) {
       await sandbox.setTimeout(options.timeoutMs);
@@ -109,7 +120,12 @@ export const e2bSandboxPort: SandboxPort = {
   },
 
   async kill(sandboxId) {
-    await Sandbox.kill(sandboxId);
+    try {
+      await Sandbox.kill(sandboxId);
+    } catch (error) {
+      if (error instanceof NotFoundError) throw new SandboxNotFoundError(sandboxId);
+      throw error;
+    }
   },
 
   async pause(sandboxId) {

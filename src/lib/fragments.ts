@@ -72,10 +72,17 @@ export function fragmentFiles(
  * paths stored in `Fragment.files` and rendered by the file explorer.
  */
 export function normalizeProjectPath(path: string): string {
-  return path
-    .replace(/^\/home\/user\/?/, "")
+  const normalized = path
+    .replace(/^\/home\/user(?:\/|$)/, "")
     .replace(/^\.\//, "")
     .replace(/^\/+/, "");
+  if (
+    !normalized || /[\0\\]/.test(normalized) ||
+    normalized.split("/").some((segment) => segment === ".." || segment === ".")
+  ) {
+    throw new Error("Invalid project file path");
+  }
+  return normalized;
 }
 
 /**

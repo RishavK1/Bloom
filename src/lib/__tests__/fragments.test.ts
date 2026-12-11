@@ -121,6 +121,12 @@ describe("fragmentFiles", () => {
 });
 
 describe("normalizeProjectPath", () => {
+  it("rejects traversal paths before they can be restored to a sandbox", () => {
+    for (const path of ["../secret", "app/../../secret", "/home/user/../secret", "", "app\\..\\secret"]) {
+      expect(() => normalizeProjectPath(path)).toThrow("Invalid project file path");
+    }
+    expect(normalizeProjectPath("/home/username/page.tsx")).toBe("home/username/page.tsx");
+  });
   it("strips sandbox roots and leading slashes", () => {
     expect(normalizeProjectPath("/home/user/app/page.tsx")).toBe("app/page.tsx");
     expect(normalizeProjectPath("/app/page.tsx")).toBe("app/page.tsx");

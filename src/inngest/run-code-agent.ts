@@ -21,8 +21,8 @@ import { prisma } from "../lib/db";
 import {
   normalizeProjectPath,
   resolveBaseFragment,
-  seedSandboxFromFragment,
 } from "../lib/fragments";
+import { restoreFragment } from "../lib/restore-fragment";
 import { createLogger, type Logger } from "../lib/logger";
 import type { SandboxHandle, SandboxPort } from "../lib/ports/sandbox";
 import {
@@ -570,7 +570,7 @@ export async function runCodeAgentWorkflow(
     });
   }
 
-  const baseFiles = await seedSandboxFromFragment(sandbox, baseFragment);
+  const baseFiles = await restoreFragment(sandbox, baseFragment);
 
   logger.info("sandbox prepared", {
     sandboxId: sandbox.id,

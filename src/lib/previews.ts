@@ -2,9 +2,11 @@ import type { Fragment, PrismaClient } from "@prisma/client";
 
 import { e2bSandboxPort } from "@/lib/adapters/e2b-sandbox";
 import { prisma } from "@/lib/db";
-import { fragmentFiles, seedSandboxFromFragment } from "@/lib/fragments";
+import { fragmentFiles } from "@/lib/fragments";
+import { restoreFragment } from "@/lib/restore-fragment";
 import { createLogger, type Logger } from "@/lib/logger";
 import type { SandboxPort } from "@/lib/ports/sandbox";
+import { SandboxNotFoundError } from "@/lib/ports/sandbox";
 import {
   previewStatus,
   type PreviewState,
@@ -35,13 +37,6 @@ const defaultDeps: PreviewDeps = {
   logger: createLogger({ base: { module: "previews" } }),
   now: () => new Date(),
 };
-
-export class PreviewNotFoundError extends Error {
-  constructor(fragmentId: string) {
-    super(`Fragment ${fragmentId} not found`);
-    this.name = "PreviewNotFoundError";
-  }
-}
 
 /**
  * A preview is only worth resuming while its sandbox still exists. Paused
@@ -90,8 +85,8 @@ async function findOwnedFragment({
  * Resumes a paused preview, or relaunches a dead one from the fragment's
  * stored files. Returns null when the fragment does not belong to the user.
  *
- * Hobby plans run a single sandbox at a time, so waking one preview puts the
- * user's other running previews to sleep first.
+ * Waking one preview puts the user's other running previews to sleep first.
+ * This is a resource-saving policy, not a cross-request concurrency lock.
  */
 export async function ensurePreview({
   fragmentId,
@@ -114,12 +109,13 @@ export async function ensurePreview({
     deps,
   });
 
-  const resumed = await tryResume(fragment, deps);
-  if (resumed) {
-    return resumed;
+  const state = await tryResume(fragment, deps) ?? await relaunchPreview(fragment, deps);
+  // Reopening a retained fragment must not silently grow the user's sandbox
+  // count beyond three. Reserve one slot for the preview just opened.
+  if (state.status === "running") {
+    await prunePreviews({ userId, exceptFragmentId: fragmentId, deps });
   }
-
-  return relaunchPreview(fragment, deps);
+  return state;
 }
 
 /**
@@ -142,7 +138,7 @@ async function tryResume(
 
     const sandboxExpiresAt = new Date(deps.now().getTime() + SANDBOX_TIMEOUT_MS);
 
-    await deps.db.fragment.updateMany({
+    const updated = await deps.db.fragment.updateMany({
       where: {
         id: fragment.id,
         sandboxId: fragment.sandboxId,
@@ -152,6 +148,12 @@ async function tryResume(
         sandboxExpiresAt,
       },
     });
+    if (updated.count === 0) {
+      const current = await deps.db.fragment.findFirst({ where: { id: fragment.id } });
+      return current ? toPreviewState(current, deps.now()) : {
+        ...toPreviewState(fragment, deps.now()), status: "unavailable",
+      };
+    }
 
     deps.logger.info("preview resumed", {
       fragmentId: fragment.id,
@@ -167,6 +169,7 @@ async function tryResume(
       deps.now(),
     );
   } catch (error) {
+    if (!(error instanceof SandboxNotFoundError)) throw error;
     deps.logger.warn("preview resume failed; relaunching from snapshot", {
       fragmentId: fragment.id,
       sandboxId: fragment.sandboxId,
@@ -205,7 +208,7 @@ async function relaunchPreview(
 
   try {
     await cleanupTemplateArtifacts(sandbox, deps.logger);
-    await seedSandboxFromFragment(sandbox, fragment);
+    await restoreFragment(sandbox, fragment);
 
     const sandboxUrl = sandbox.getUrl(3000);
     const sandboxExpiresAt = new Date(deps.now().getTime() + SANDBOX_TIMEOUT_MS);
@@ -333,10 +336,12 @@ export async function pauseOtherPreviews({
 export async function prunePreviews({
   userId,
   keep = KEPT_PREVIEWS_PER_USER,
+  exceptFragmentId,
   deps = defaultDeps,
 }: {
   userId: string;
   keep?: number;
+  exceptFragmentId?: string;
   deps?: PreviewDeps;
 }): Promise<string[]> {
   const released: string[] = [];
@@ -345,6 +350,7 @@ export async function prunePreviews({
     const stale = await deps.db.fragment.findMany({
       where: {
         sandboxId: { not: null },
+        ...(exceptFragmentId ? { id: { not: exceptFragmentId } } : {}),
         message: {
           project: {
             userId,
@@ -352,7 +358,7 @@ export async function prunePreviews({
         },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      skip: keep,
+      skip: Math.max(0, keep - (exceptFragmentId ? 1 : 0)),
       select: {
         id: true,
         sandboxId: true,
@@ -367,11 +373,15 @@ export async function prunePreviews({
       try {
         await deps.sandboxPort.kill(fragment.sandboxId);
       } catch (error) {
-        deps.logger.warn("preview release failed", {
-          fragmentId: fragment.id,
-          sandboxId: fragment.sandboxId,
-          error: error instanceof Error ? error.message : String(error),
-        });
+        if (!(error instanceof SandboxNotFoundError)) {
+          deps.logger.warn("preview release failed", {
+            fragmentId: fragment.id,
+            sandboxId: fragment.sandboxId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          // Preserve the id so a later cleanup can retry the release.
+          continue;
+        }
       }
 
       await deps.db.fragment.updateMany({
@@ -405,6 +415,7 @@ export async function releaseProjectPreviews({
   projectId: string;
   deps?: PreviewDeps;
 }): Promise<void> {
+  let releaseFailed = false;
   try {
     const fragments = await deps.db.fragment.findMany({
       where: {
@@ -427,6 +438,8 @@ export async function releaseProjectPreviews({
       try {
         await deps.sandboxPort.kill(fragment.sandboxId);
       } catch (error) {
+        if (error instanceof SandboxNotFoundError) continue;
+        releaseFailed = true;
         deps.logger.warn("project preview release failed", {
           projectId,
           sandboxId: fragment.sandboxId,
@@ -439,7 +452,9 @@ export async function releaseProjectPreviews({
       projectId,
       error: error instanceof Error ? error.message : String(error),
     });
+    throw error;
   }
+  if (releaseFailed) throw new Error("Preview cleanup failed. Please retry deleting the project.");
 }
 
 /** Runs after a successful generation: sleep the old preview, keep only N. */

@@ -1,8 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Fragment } from "@prisma/client";
-import { ExternalLinkIcon, MonitorIcon, RefreshCcwIcon, SmartphoneIcon, TabletIcon } from "lucide-react";
+import {
+    AlertCircleIcon,
+    ExternalLinkIcon,
+    Loader2Icon,
+    MonitorIcon,
+    RefreshCcwIcon,
+    SmartphoneIcon,
+    TabletIcon,
+} from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/hint";
+import { useTRPC } from "@/trpc/client";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -11,6 +21,8 @@ interface Props {
 
 type Viewport = "desktop" | "tablet" | "mobile";
 
+type WakeState = "ready" | "waking" | "unavailable";
+
 const VIEWPORTS: { id: Viewport; label: string; icon: typeof MonitorIcon; width: number | null }[] = [
     { id: "desktop", label: "Desktop", icon: MonitorIcon, width: null },
     { id: "tablet", label: "Tablet", icon: TabletIcon, width: 768 },
@@ -18,40 +30,86 @@ const VIEWPORTS: { id: Viewport; label: string; icon: typeof MonitorIcon; width:
 ];
 
 export const FragmentWeb = ({ data }: Props) => {
+    const trpc = useTRPC();
     const [copied, setCopied] = useState(false);
     const [fragmentKey, setFragmentKey] = useState(0);
     const [viewport, setViewport] = useState<Viewport>("desktop");
-     const onRefresh = () => {
-        setFragmentKey((prev) => prev + 1);
-    }
+    const [previewUrl, setPreviewUrl] = useState<string | null>(data.sandboxUrl);
+    const [wakeState, setWakeState] = useState<WakeState>("waking");
+    const [attempt, setAttempt] = useState(0);
+    const [resolvedFragmentId, setResolvedFragmentId] = useState<string | null>(null);
+
+    const ensurePreview = useMutation(
+        trpc.fragments.ensurePreview.mutationOptions()
+    );
+
+    const { mutateAsync } = ensurePreview;
+    useEffect(() => {
+        let cancelled = false;
+        setWakeState("waking");
+        setCopied(false);
+        void mutateAsync({ fragmentId: data.id }).then(
+            (state) => {
+                if (cancelled) return;
+                setResolvedFragmentId(data.id);
+                if (state.status !== "running" || !state.sandboxUrl) {
+                    setWakeState("unavailable");
+                    return;
+                }
+
+                setPreviewUrl(state.sandboxUrl);
+                setWakeState("ready");
+                setFragmentKey((prev) => prev + 1);
+            },
+            () => {
+                if (cancelled) return;
+                setResolvedFragmentId(data.id);
+                setWakeState("unavailable");
+            }
+        );
+        return () => { cancelled = true; };
+    }, [data.id, attempt, mutateAsync]);
+
+    const onRefresh = () => {
+        setAttempt((prev) => prev + 1);
+    };
 
     const handleCopy = () => {
-        navigator.clipboard.writeText(data.sandboxUrl ?? "");
+        navigator.clipboard.writeText(previewUrl ?? "");
         setCopied(true);
         setTimeout(() => {
             setCopied(false);
         }, 2000);
-    }
+    };
 
     const activeViewport = VIEWPORTS.find((v) => v.id === viewport) ?? VIEWPORTS[0];
+    const isWaking = wakeState === "waking" || resolvedFragmentId !== data.id;
+    const isUnavailable = !isWaking && wakeState === "unavailable";
 
     return (
         <div className="flex flex-col w-full h-full">
             <div className="p-2 border-b bg-sidebar flex flex-wrap items-center gap-2">
                 <Hint text="Refresh" side="bottom" align="start">
-                <Button size="sm" variant="outline" onClick={ onRefresh }>
-                    <RefreshCcwIcon />
-                </Button>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label="Refresh preview"
+                        className="min-h-11 min-w-11 md:min-h-8 md:min-w-0"
+                        onClick={onRefresh}
+                        disabled={isWaking || isUnavailable}
+                    >
+                        <RefreshCcwIcon />
+                    </Button>
                 </Hint>
                 <Button
                     size="sm"
                     variant="outline"
-                    onClick={ handleCopy }
-                    disabled={!data.sandboxUrl || copied}
-                    className="flex-1 min-w-24 justify-start text-start font-normal"
+                    onClick={handleCopy}
+                    disabled={!previewUrl || copied || isWaking || isUnavailable}
+                    className="flex-1 min-h-11 md:min-h-8 min-w-24 justify-start text-start font-normal"
                 >
                     <span className="truncate">
-                        {copied ? "Copied!" : data.sandboxUrl}
+                        {copied ? "Copied!" : (previewUrl ?? "Preview unavailable")}
                     </span>
                 </Button>
                 <div className="flex items-center gap-x-0.5 border rounded-md p-0.5">
@@ -61,7 +119,8 @@ export const FragmentWeb = ({ data }: Props) => {
                                 type="button"
                                 size="icon"
                                 variant={viewport === v.id ? "default" : "ghost"}
-                                className="size-7"
+                                className="size-11 md:size-7"
+                                aria-pressed={viewport === v.id}
                                 onClick={() => setViewport(v.id)}
                             >
                                 <v.icon className="size-4" />
@@ -71,35 +130,61 @@ export const FragmentWeb = ({ data }: Props) => {
                     ))}
                 </div>
                 <Hint text="Open in new tab" side="bottom" align="start">
-                <Button
-                    size="sm"
-                    disabled={!data.sandboxUrl}
-                    variant="outline"
-                    onClick={() => {
-                        if (!data.sandboxUrl) return;
-                        window.open(data.sandboxUrl, "_blank");
-                    }}
-
-                >
-                    <ExternalLinkIcon />
-                </Button>
+                    <Button
+                        size="sm"
+                        disabled={!previewUrl || isWaking || isUnavailable}
+                        variant="outline"
+                        aria-label="Open preview in new tab"
+                        className="min-h-11 min-w-11 md:min-h-8 md:min-w-0"
+                        onClick={() => {
+                            if (!previewUrl) return;
+                            window.open(previewUrl, "_blank", "noopener,noreferrer");
+                        }}
+                    >
+                        <ExternalLinkIcon />
+                    </Button>
                 </Hint>
             </div>
             <div className="flex-1 min-h-0 overflow-auto bg-muted/30 dark:bg-black/20 flex justify-center">
                 <div
                     className={cn(
-                        "h-full w-full bg-background transition-[width] duration-200",
+                        "h-full w-full bg-background motion-safe:transition-[width] duration-200",
                         activeViewport.width && "border-x shadow-sm"
                     )}
                     style={activeViewport.width ? { width: activeViewport.width, maxWidth: "100%" } : undefined}
                 >
-                    <iframe
-                        key={fragmentKey}
-                        className="h-full w-full"
-                        sandbox="allow-forms allow-scripts allow-same-origin"
-                        loading="lazy"
-                        src={data.sandboxUrl ?? ""}
-                    ></iframe>
+                    {isWaking && (
+                        <div role="status" className="flex h-full w-full flex-col items-center justify-center gap-3 text-foreground">
+                            <Loader2Icon aria-hidden="true" className="size-6 motion-safe:animate-spin" />
+                            <p className="text-sm">Waking up your preview…</p>
+                        </div>
+                    )}
+                    {isUnavailable && (
+                        <div role="alert" className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center text-foreground">
+                            <AlertCircleIcon className="size-6" />
+                            <div className="max-w-md space-y-1">
+                                <p className="text-sm font-medium text-foreground">
+                                    Preview could not be opened
+                                </p>
+                                <p className="text-sm">
+                                    Try again to resume or rebuild this version. Its saved code is still available in the Code tab.
+                                </p>
+                            </div>
+                            <Button size="sm" variant="outline" className="min-h-11 md:min-h-8" onClick={onRefresh}>
+                                Try again
+                            </Button>
+                        </div>
+                    )}
+                    {!isWaking && !isUnavailable && (
+                        <iframe
+                            title="Website preview"
+                            key={fragmentKey}
+                            className="h-full w-full"
+                            sandbox="allow-forms allow-scripts allow-same-origin"
+                            loading="lazy"
+                            src={previewUrl ?? ""}
+                        ></iframe>
+                    )}
                 </div>
             </div>
         </div>

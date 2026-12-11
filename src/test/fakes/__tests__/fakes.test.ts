@@ -76,7 +76,7 @@ describe("fake sandbox", () => {
 
     await port.kill(sandbox.id);
     expect(port.killed).toEqual([sandbox.id]);
-    await expect(port.connect(sandbox.id)).rejects.toThrow("is not running");
+    await expect(port.connect(sandbox.id)).rejects.toThrow("not found");
   });
 });
 

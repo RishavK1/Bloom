@@ -62,6 +62,38 @@ describe("previewStatus", () => {
 });
 
 describe("ensurePreview", () => {
+  it("does not create a replacement after a transient provider failure", async () => {
+    const port = createFakeSandboxPort();
+    vi.spyOn(port, "connect").mockRejectedValue(new Error("provider unavailable"));
+    const deps = {
+      ...makeDeps({
+        findFirst: vi.fn().mockResolvedValue(makeFragment()),
+        findMany: vi.fn().mockResolvedValue([]),
+      }),
+      sandboxPort: port,
+    };
+    await expect(ensurePreview({
+      fragmentId: "fragment-1", userId: "user-1", deps,
+    })).rejects.toThrow("provider unavailable");
+    expect(port.created).toEqual([]);
+  });
+
+  it("does not relaunch after a database write fails during resume", async () => {
+    const port = createFakeSandboxPort();
+    const sandbox = await port.create("template");
+    const deps = {
+      ...makeDeps({
+        findFirst: vi.fn().mockResolvedValue(makeFragment({ sandboxId: sandbox.id })),
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockRejectedValue(new Error("database unavailable")),
+      }),
+      sandboxPort: port,
+    };
+    await expect(ensurePreview({
+      fragmentId: "fragment-1", userId: "user-1", deps,
+    })).rejects.toThrow("database unavailable");
+    expect(port.created).toHaveLength(1);
+  });
   it("returns null when the fragment is not owned by the user", async () => {
     const deps = {
       ...makeDeps({ findFirst: vi.fn().mockResolvedValue(null) }),
@@ -287,6 +319,32 @@ describe("pauseOtherPreviews", () => {
 });
 
 describe("prunePreviews", () => {
+  it("reserves a retention slot for a reopened preview", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const deps = {
+      ...makeDeps({ findMany }),
+      sandboxPort: createFakeSandboxPort(),
+    };
+    await prunePreviews({ userId: "user-1", exceptFragmentId: "opened", deps });
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      skip: 2,
+      where: expect.objectContaining({ id: { not: "opened" } }),
+    }));
+  });
+  it("retains tracking when the provider cannot release a sandbox", async () => {
+    const port = createFakeSandboxPort();
+    vi.spyOn(port, "kill").mockRejectedValue(new Error("provider unavailable"));
+    const updateMany = vi.fn();
+    const deps = {
+      ...makeDeps({
+        findMany: vi.fn().mockResolvedValue([{ id: "old", sandboxId: "sandbox-old" }]),
+        updateMany,
+      }),
+      sandboxPort: port,
+    };
+    expect(await prunePreviews({ userId: "user-1", deps })).toEqual([]);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
   it("releases sandboxes past the retention limit but keeps the fragments", async () => {
     const port = createFakeSandboxPort();
     const sandbox = await port.create("template");
@@ -325,6 +383,18 @@ describe("prunePreviews", () => {
 });
 
 describe("releaseProjectPreviews", () => {
+  it("blocks deletion rather than losing tracking after a provider failure", async () => {
+    const port = createFakeSandboxPort();
+    vi.spyOn(port, "kill").mockRejectedValue(new Error("provider unavailable"));
+    const deps = {
+      ...makeDeps({
+        findMany: vi.fn().mockResolvedValue([{ id: "fragment-1", sandboxId: "sandbox" }]),
+      }),
+      sandboxPort: port,
+    };
+    await expect(releaseProjectPreviews({ projectId: "project-1", deps }))
+      .rejects.toThrow("Preview cleanup failed");
+  });
   it("kills every sandbox in the project", async () => {
     const port = createFakeSandboxPort();
     const sandbox = await port.create("template");

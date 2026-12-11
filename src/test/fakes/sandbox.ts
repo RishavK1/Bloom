@@ -1,3 +1,4 @@
+import { SandboxNotFoundError } from "@/lib/ports/sandbox";
 import type {
   SandboxCommandResult,
   SandboxCreateOptions,
@@ -81,10 +82,10 @@ export function createFakeSandboxPort(
   function getState(id: string): FakeSandboxState {
     const state = sandboxes.get(id);
     if (!state) {
-      throw new Error(`Sandbox ${id} does not exist`);
+      throw new SandboxNotFoundError(id);
     }
     if (!state.running) {
-      throw new Error(`Sandbox ${id} is not running`);
+      throw new SandboxNotFoundError(id);
     }
     return state;
   }
@@ -106,6 +107,9 @@ export function createFakeSandboxPort(
           throw new Error(`File not found: ${path}`);
         }
         return content;
+      },
+      async removeFiles(paths) {
+        for (const path of paths) state.files.delete(normalizePath(path));
       },
       async listFiles(root, listOptions = {}) {
         const normalizedRoot = normalizePath(root);
