@@ -1,0 +1,98 @@
+import { FileType, Sandbox } from "e2b";
+
+import type {
+  SandboxCommandResult,
+  SandboxFileEntry,
+  SandboxHandle,
+  SandboxPort,
+} from "@/lib/ports/sandbox";
+
+const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000;
+
+class E2BSandboxHandle implements SandboxHandle {
+  constructor(private readonly sandbox: Sandbox) {}
+
+  get id() {
+    return this.sandbox.sandboxId;
+  }
+
+  getUrl(port: number) {
+    return `https://${this.sandbox.getHost(port)}`;
+  }
+
+  async writeFiles(files: Record<string, string>) {
+    for (const [path, content] of Object.entries(files)) {
+      await this.sandbox.files.write(path, content);
+    }
+  }
+
+  readFile(path: string) {
+    return this.sandbox.files.read(path);
+  }
+
+  async listFiles(root: string): Promise<SandboxFileEntry[]> {
+    const entries = await this.sandbox.files.list(root);
+    const result: SandboxFileEntry[] = [];
+
+    for (const entry of entries) {
+      const type = entry.type === FileType.DIR ? "dir" : "file";
+      result.push({ path: entry.path, type, size: entry.size });
+
+      if (type === "dir") {
+        result.push(...(await this.listFiles(entry.path)));
+      }
+    }
+
+    return result;
+  }
+
+  async run(command: string): Promise<SandboxCommandResult> {
+    const result = await this.sandbox.commands.run(command);
+
+    return {
+      stdout: result.stdout,
+      stderr: result.stderr,
+      exitCode: result.exitCode,
+    };
+  }
+
+  isRunning() {
+    return this.sandbox.isRunning();
+  }
+
+  async setTimeout(timeoutMs: number) {
+    await this.sandbox.setTimeout(timeoutMs);
+  }
+}
+
+/**
+ * Production adapter for E2B. All generation code should depend on
+ * `SandboxPort`, never on this module directly.
+ */
+export const e2bSandboxPort: SandboxPort = {
+  async create(template, options = {}) {
+    const sandbox = await Sandbox.create(template, {
+      timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    });
+
+    return new E2BSandboxHandle(sandbox);
+  },
+
+  async connect(sandboxId, options = {}) {
+    const sandbox = await Sandbox.connect(sandboxId);
+
+    if (options.timeoutMs) {
+      await sandbox.setTimeout(options.timeoutMs);
+    }
+
+    return new E2BSandboxHandle(sandbox);
+  },
+
+  async kill(sandboxId) {
+    await Sandbox.kill(sandboxId);
+  },
+
+  async pause(sandboxId) {
+    await Sandbox.betaPause(sandboxId);
+  },
+};
