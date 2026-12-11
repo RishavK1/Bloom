@@ -25,6 +25,11 @@ import {
 } from "../lib/fragments";
 import { createLogger, type Logger } from "../lib/logger";
 import type { SandboxHandle, SandboxPort } from "../lib/ports/sandbox";
+import {
+  cleanupTemplateArtifacts,
+  SANDBOX_TEMPLATE,
+  SANDBOX_TIMEOUT_MS,
+} from "../lib/sandbox-template";
 import { captureSnapshot } from "../lib/snapshot";
 import { FRAGMENT_TITLE_PROMPT, PROMPT, RESPONSE_PROMPT } from "../prompt";
 import { lastAssistantTextMessageContent } from "./utils";
@@ -60,9 +65,6 @@ const defaultDeps: RunCodeAgentDeps = {
   sandboxPort: e2bSandboxPort,
   db: prisma,
 };
-
-const SANDBOX_TEMPLATE = "vibe-test-rishav2";
-const ONE_HOUR_MS = 60 * 60 * 1000;
 
 function shouldUseToolAgent() {
   return process.env.VERCEL !== "1";
@@ -502,28 +504,6 @@ function getTextOutputContent(output: Awaited<ReturnType<ReturnType<typeof creat
   return firstOutput.content.map((part) => part.text).join("");
 }
 
-async function cleanupTemplateArtifacts(
-  sandbox: SandboxHandle,
-  logger: Logger,
-): Promise<void> {
-  try {
-    const result = await sandbox.run(
-      "if [ -f /home/user/package.json ] && [ -f /home/user/nextjs-app/package.json ]; then rm -rf /home/user/nextjs-app /home/user/.wh.nextjs-app; fi",
-    );
-
-    if (result.exitCode !== 0) {
-      logger.warn("template cleanup exited non-zero", {
-        exitCode: result.exitCode,
-        stderr: result.stderr,
-      });
-    }
-  } catch (error) {
-    logger.warn("template cleanup failed", {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-}
-
 export async function captureResultFiles(
   sandbox: SandboxHandle,
   generatedFiles: Record<string, string>,
@@ -570,11 +550,11 @@ export async function runCodeAgentWorkflow(
   });
 
   const sandbox = await deps.sandboxPort.create(SANDBOX_TEMPLATE, {
-    timeoutMs: ONE_HOUR_MS,
+    timeoutMs: SANDBOX_TIMEOUT_MS,
   });
-  await sandbox.setTimeout(ONE_HOUR_MS);
+  await sandbox.setTimeout(SANDBOX_TIMEOUT_MS);
 
-  const sandboxExpiresAt = new Date(Date.now() + ONE_HOUR_MS).toISOString();
+  const sandboxExpiresAt = new Date(Date.now() + SANDBOX_TIMEOUT_MS).toISOString();
 
   await cleanupTemplateArtifacts(sandbox, logger);
 
