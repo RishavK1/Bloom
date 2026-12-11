@@ -37,8 +37,18 @@ const DEFAULT_COMMAND_RESULT: SandboxCommandResult = {
   exitCode: 0,
 };
 
+const SANDBOX_ROOT = "/home/user";
+
 function normalizePath(path: string): string {
-  return path.startsWith("/") ? path : `/${path}`;
+  if (path === SANDBOX_ROOT || path.startsWith(`${SANDBOX_ROOT}/`)) {
+    return path;
+  }
+
+  if (path.startsWith("/")) {
+    return `${SANDBOX_ROOT}${path}`;
+  }
+
+  return `${SANDBOX_ROOT}/${path}`;
 }
 
 function directoriesOf(paths: string[]): string[] {
@@ -97,13 +107,20 @@ export function createFakeSandboxPort(
         }
         return content;
       },
-      async listFiles(root) {
+      async listFiles(root, listOptions = {}) {
         const normalizedRoot = normalizePath(root);
         const prefix = normalizedRoot.endsWith("/")
           ? normalizedRoot
           : `${normalizedRoot}/`;
+        const excluded = new Set(listOptions.excludeDirectories ?? []);
+        const isExcluded = (path: string) =>
+          path
+            .split("/")
+            .filter(Boolean)
+            .some((segment) => excluded.has(segment));
+
         const fileEntries: SandboxFileEntry[] = [...state.files.keys()]
-          .filter((path) => path.startsWith(prefix))
+          .filter((path) => path.startsWith(prefix) && !isExcluded(path))
           .map((path) => ({ path, type: "file", size: state.files.get(path)!.length }));
         const dirEntries: SandboxFileEntry[] = directoriesOf(
           fileEntries.map((entry) => entry.path),
@@ -115,12 +132,20 @@ export function createFakeSandboxPort(
           a.path.localeCompare(b.path),
         );
       },
-      async run(command) {
-        return (
+      async run(command, runOptions = {}) {
+        const result =
           options.commands?.[command] ??
           options.defaultCommandResult ??
-          DEFAULT_COMMAND_RESULT
-        );
+          DEFAULT_COMMAND_RESULT;
+
+        if (result.stdout) {
+          runOptions.onStdout?.(result.stdout);
+        }
+        if (result.stderr) {
+          runOptions.onStderr?.(result.stderr);
+        }
+
+        return result;
       },
       async isRunning() {
         return state.running;

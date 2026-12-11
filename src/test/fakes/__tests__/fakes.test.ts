@@ -15,15 +15,15 @@ describe("fake sandbox", () => {
 
     await expect(sandbox.readFile("app/page.tsx")).resolves.toBe("page");
     await expect(sandbox.listFiles("/")).resolves.toEqual([
-      { path: "/app", type: "dir" },
-      { path: "/app/page.tsx", type: "file", size: 4 },
-      { path: "/components", type: "dir" },
-      { path: "/components/ui", type: "dir" },
-      { path: "/components/ui/button.tsx", type: "file", size: 6 },
+      { path: "/home/user/app", type: "dir" },
+      { path: "/home/user/app/page.tsx", type: "file", size: 4 },
+      { path: "/home/user/components", type: "dir" },
+      { path: "/home/user/components/ui", type: "dir" },
+      { path: "/home/user/components/ui/button.tsx", type: "file", size: 6 },
     ]);
     expect(port.filesOf(sandbox.id)).toEqual({
-      "/app/page.tsx": "page",
-      "/components/ui/button.tsx": "button",
+      "/home/user/app/page.tsx": "page",
+      "/home/user/components/ui/button.tsx": "button",
     });
   });
 
@@ -45,6 +45,25 @@ describe("fake sandbox", () => {
       stderr: "",
       exitCode: 0,
     });
+  });
+
+  it("streams command output to callbacks", async () => {
+    const port = createFakeSandboxPort({
+      commands: {
+        "npm run dev": { stdout: "ready", stderr: "warn", exitCode: 0 },
+      },
+    });
+    const sandbox = await port.create("template");
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+
+    await sandbox.run("npm run dev", {
+      onStdout: (data) => stdout.push(data),
+      onStderr: (data) => stderr.push(data),
+    });
+
+    expect(stdout).toEqual(["ready"]);
+    expect(stderr).toEqual(["warn"]);
   });
 
   it("records pause and kill, and refuses to connect to dead sandboxes", async () => {

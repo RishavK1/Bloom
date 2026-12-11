@@ -16,13 +16,29 @@ export interface SandboxCommandResult {
   exitCode: number;
 }
 
+export interface SandboxRunOptions {
+  onStdout?: (data: string) => void;
+  onStderr?: (data: string) => void;
+}
+
+export interface SandboxListOptions {
+  /** Directory names that must not be descended into (node_modules, .next, ...). */
+  excludeDirectories?: readonly string[];
+}
+
 export interface SandboxHandle {
   readonly id: string;
   getUrl(port: number): string;
   writeFiles(files: Record<string, string>): Promise<void>;
   readFile(path: string): Promise<string>;
-  listFiles(root: string): Promise<SandboxFileEntry[]>;
-  run(command: string): Promise<SandboxCommandResult>;
+  listFiles(
+    root: string,
+    options?: SandboxListOptions,
+  ): Promise<SandboxFileEntry[]>;
+  run(
+    command: string,
+    options?: SandboxRunOptions,
+  ): Promise<SandboxCommandResult>;
   isRunning(): Promise<boolean>;
   setTimeout(timeoutMs: number): Promise<void>;
 }
