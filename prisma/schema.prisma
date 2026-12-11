@@ -1,11 +1,8 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
   binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
 
@@ -13,49 +10,101 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
 model Project {
-  id String @id @default(uuid())
-  name String
-  userId String
+  id        String   @id @default(uuid())
+  name      String
+  userId    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
   messages Message[]
+  runs     GenerationRun[]
 }
 
 enum MessageRole {
   USER
   ASSISTANT
 }
+
 enum MessageType {
-RESULT
-ERROR
+  RESULT
+  ERROR
+}
+
+enum RunStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum RunMode {
+  TOOL
+  DIRECT
 }
 
 model Message {
-  id String @id @default(uuid())
-  content String
-  role MessageRole
-  type MessageType
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id        String      @id @default(uuid())
+  content   String
+  role      MessageRole
+  type      MessageType
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
   projectId String?
-  project Project? @relation(fields: [projectId], references: [id] , onDelete: Cascade)
+  project   Project?    @relation(fields: [projectId], references: [id], onDelete: Cascade)
   fragments Fragment?
+  run       GenerationRun?
 }
 
 model Fragment {
-  id String @id @default(uuid())
-  messageId String @unique
-  message Message @relation(fields: [messageId], references: [id] , onDelete: Cascade)
-  sandboxUrl String?
-  title String
-  files Json
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id               String    @id @default(uuid())
+  messageId        String    @unique
+  message          Message   @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  sandboxUrl       String?
+  sandboxId        String?
+  sandboxExpiresAt DateTime?
+  pausedAt         DateTime?
+  snapshotComplete Boolean   @default(false)
+  title            String
+  files            Json
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
+  baseForRuns GenerationRun[] @relation("RunBaseFragment")
 }
+
+model GenerationRun {
+  id             String    @id @default(uuid())
+  projectId      String
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId         String
+  baseFragmentId String?
+  baseFragment   Fragment? @relation("RunBaseFragment", fields: [baseFragmentId], references: [id], onDelete: SetNull)
+  messageId      String?   @unique
+  message        Message?  @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  status         RunStatus @default(QUEUED)
+  mode           RunMode   @default(TOOL)
+  sandboxId      String?
+  errorCode      String?
+  errorMessage   String?
+  creditsCharged Int       @default(1)
+  refundedAt     DateTime?
+  inngestEventId String?   @unique
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([projectId, status])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([sandboxId])
+}
+
 model Usage {
-  key String @id
+  key    String    @id
   points Int
   expire DateTime?
 }
