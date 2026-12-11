@@ -1,4 +1,3 @@
-import { Sandbox } from "@e2b/code-interpreter";
 import {
   createAgent,
   createNetwork,
@@ -10,6 +9,7 @@ import {
 } from "@inngest/agent-kit";
 import { z } from "zod";
 
+import { e2bSandboxPort } from "../lib/adapters/e2b-sandbox";
 import {
   GEMINI_FAST_MODELS,
   GEMINI_PRIMARY_MODELS,
@@ -18,8 +18,16 @@ import {
 } from "../lib/ai-models";
 import { perplexity, runAgentWithFallback } from "../lib/ai-provider";
 import { prisma } from "../lib/db";
+import {
+  normalizeProjectPath,
+  resolveBaseFragment,
+  seedSandboxFromFragment,
+} from "../lib/fragments";
+import { createLogger, type Logger } from "../lib/logger";
+import type { SandboxHandle, SandboxPort } from "../lib/ports/sandbox";
+import { captureSnapshot } from "../lib/snapshot";
 import { FRAGMENT_TITLE_PROMPT, PROMPT, RESPONSE_PROMPT } from "../prompt";
-import { getSandbox, lastAssistantTextMessageContent } from "./utils";
+import { lastAssistantTextMessageContent } from "./utils";
 
 interface AgentState {
   summary: string;
@@ -29,18 +37,44 @@ interface AgentState {
 export interface RunCodeAgentInput {
   projectId: string;
   value: string;
+  fragmentId?: string;
 }
 
 export interface RunCodeAgentResult {
   files: Record<string, string>;
   response: string;
   sandboxUrl: string;
+  sandboxId: string;
+  sandboxExpiresAt: string;
+  snapshotComplete: boolean;
   summary: string;
   title: string;
 }
 
-const SHOULD_USE_TOOL_AGENT = process.env.VERCEL !== "1";
+export interface RunCodeAgentDeps {
+  sandboxPort: SandboxPort;
+  db: Pick<typeof prisma, "fragment" | "message">;
+}
 
+const defaultDeps: RunCodeAgentDeps = {
+  sandboxPort: e2bSandboxPort,
+  db: prisma,
+};
+
+const SANDBOX_TEMPLATE = "vibe-test-rishav2";
+const ONE_HOUR_MS = 60 * 60 * 1000;
+
+function shouldUseToolAgent() {
+  return process.env.VERCEL !== "1";
+}
+
+const EXISTING_PROJECT_CONTEXT = `
+# EXISTING PROJECT
+
+This sandbox already contains the current project, seeded from the fragment the user selected.
+Before editing, use read_files to inspect app/page.tsx and any related files.
+Update the existing app for the latest request instead of starting over, unless the user explicitly asks for a rewrite.
+`;
 const FILE_GENERATION_RESPONSE_SCHEMA = z.object({
   files: z.array(
     z.object({
@@ -192,15 +226,19 @@ function sanitizeGeneratedFile(path: string, content: string) {
 }
 
 async function generateFilesWithoutTools({
+  db,
   projectId,
-  sandboxId,
+  sandbox,
   value,
+  existingFiles,
 }: {
+  db: Pick<typeof prisma, "message">;
   projectId: string;
-  sandboxId: string;
+  sandbox: SandboxHandle;
   value: string;
+  existingFiles: Record<string, string>;
 }) {
-  const previousMessages = await prisma.message.findMany({
+  const previousMessages = await db.message.findMany({
     where: {
       projectId,
     },
@@ -210,20 +248,10 @@ async function generateFilesWithoutTools({
     take: 10,
   });
 
-  const latestFragment = await prisma.fragment.findFirst({
-    where: {
-      message: {
-        projectId,
-      },
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-  });
-
-  const existingFiles = latestFragment?.files
-    ? JSON.stringify(latestFragment.files, null, 2)
-    : "{}";
+  const existingFilesJson =
+    Object.keys(existingFiles).length > 0
+      ? JSON.stringify(existingFiles, null, 2)
+      : "{}";
 
   const conversation = previousMessages
     .map((message) => `${message.role}: ${message.content}`)
@@ -255,8 +283,8 @@ Rules:
 Conversation:
 ${conversation || "No previous messages."}
 
-Existing files from the latest fragment:
-${existingFiles}
+Existing files from the base fragment:
+${existingFilesJson}
 
 Latest user request:
 ${value}`;
@@ -286,12 +314,12 @@ ${value}`;
       );
       console.log(`[generateFilesWithoutTools] served by ${attempt.label}`);
 
-      const activeSandbox = await getSandbox(sandboxId);
       const fileMap: Record<string, string> = {};
       for (const file of parsed.files) {
-        const sanitizedContent = sanitizeGeneratedFile(file.path, file.content);
-        await activeSandbox.files.write(file.path, sanitizedContent);
-        fileMap[file.path] = sanitizedContent;
+        const path = normalizeProjectPath(file.path);
+        const sanitizedContent = sanitizeGeneratedFile(path, file.content);
+        await sandbox.writeFiles({ [path]: sanitizedContent });
+        fileMap[path] = sanitizedContent;
       }
 
       return {
@@ -310,17 +338,21 @@ ${value}`;
 }
 
 async function runCodeGenerationAttempt({
+  baseFileCount,
+  db,
   model,
   projectId,
-  sandboxId,
+  sandbox,
   value,
 }: {
+  baseFileCount: number;
+  db: Pick<typeof prisma, "message">;
   model: ReturnType<typeof gemini> | ReturnType<typeof perplexity>;
   projectId: string;
-  sandboxId: string;
+  sandbox: SandboxHandle;
   value: string;
 }) {
-  const previousMessages = await prisma.message.findMany({
+  const previousMessages = await db.message.findMany({
     where: {
       projectId,
     },
@@ -351,7 +383,10 @@ async function runCodeGenerationAttempt({
   const codeAgent = createAgent<AgentState>({
     name: "code-agent",
     description: "An expert coding agent",
-    system: PROMPT,
+    system:
+      baseFileCount > 0
+        ? `${PROMPT}\n${EXISTING_PROJECT_CONTEXT}`
+        : PROMPT,
     model,
     tools: [
       createTool({
@@ -363,8 +398,7 @@ async function runCodeGenerationAttempt({
         handler: async ({ command }) => {
           const buffers = { stderr: "", stdout: "" };
           try {
-            const activeSandbox = await getSandbox(sandboxId);
-            const result = await activeSandbox.commands.run(command, {
+            const result = await sandbox.run(command, {
               onStderr: (data: string) => {
                 buffers.stderr += data;
               },
@@ -391,18 +425,20 @@ async function runCodeGenerationAttempt({
           ),
         }),
         handler: async ({ files }, { network }: Tool.Options<AgentState>) => {
-          const activeSandbox = await getSandbox(sandboxId);
           if (!network) {
             throw new Error("Network state unavailable");
           }
 
           const updateFiles = network.state.data.files || {};
+          const filesToWrite: Record<string, string> = {};
 
           for (const file of files) {
-            await activeSandbox.files.write(file.path, file.content);
-            updateFiles[file.path] = file.content;
+            const path = normalizeProjectPath(file.path);
+            filesToWrite[path] = file.content;
+            updateFiles[path] = file.content;
           }
 
+          await sandbox.writeFiles(filesToWrite);
           network.state.data.files = updateFiles;
         },
       }),
@@ -413,11 +449,10 @@ async function runCodeGenerationAttempt({
           files: z.array(z.string()),
         }),
         handler: async ({ files }) => {
-          const activeSandbox = await getSandbox(sandboxId);
           const contents = [];
 
           for (const file of files) {
-            const content = await activeSandbox.files.read(file);
+            const content = await sandbox.readFile(file);
             contents.push({ content, path: file });
           }
 
@@ -467,17 +502,105 @@ function getTextOutputContent(output: Awaited<ReturnType<ReturnType<typeof creat
   return firstOutput.content.map((part) => part.text).join("");
 }
 
-export async function runCodeAgentWorkflow({
-  projectId,
-  value,
-}: RunCodeAgentInput): Promise<RunCodeAgentResult> {
-  const sandbox = await Sandbox.create("vibe-test-rishav2");
-  await sandbox.setTimeout(1 * 60 * 60 * 1000);
-  const sandboxId = sandbox.sandboxId;
+async function cleanupTemplateArtifacts(
+  sandbox: SandboxHandle,
+  logger: Logger,
+): Promise<void> {
+  try {
+    const result = await sandbox.run(
+      "if [ -f /home/user/package.json ] && [ -f /home/user/nextjs-app/package.json ]; then rm -rf /home/user/nextjs-app /home/user/.wh.nextjs-app; fi",
+    );
+
+    if (result.exitCode !== 0) {
+      logger.warn("template cleanup exited non-zero", {
+        exitCode: result.exitCode,
+        stderr: result.stderr,
+      });
+    }
+  } catch (error) {
+    logger.warn("template cleanup failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+export async function captureResultFiles(
+  sandbox: SandboxHandle,
+  generatedFiles: Record<string, string>,
+  logger: Logger,
+): Promise<{ files: Record<string, string>; complete: boolean }> {
+  try {
+    const snapshot = await captureSnapshot(sandbox, { root: "/home/user" });
+
+    if (snapshot.complete) {
+      // The snapshot is the sandbox filesystem, so it is authoritative: files
+      // the agent deleted stay deleted instead of being resurrected from the
+      // in-memory record of what it wrote.
+      return { files: snapshot.files, complete: true };
+    }
+
+    logger.warn("snapshot captured with skips", {
+      skipped: snapshot.skipped.length,
+      totalBytes: snapshot.totalBytes,
+    });
+
+    return {
+      files: { ...generatedFiles, ...snapshot.files },
+      complete: false,
+    };
+  } catch (error) {
+    logger.warn("snapshot capture failed; using generated files", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+
+    return {
+      files: generatedFiles,
+      complete: false,
+    };
+  }
+}
+
+export async function runCodeAgentWorkflow(
+  { projectId, value, fragmentId }: RunCodeAgentInput,
+  deps: RunCodeAgentDeps = defaultDeps,
+): Promise<RunCodeAgentResult> {
+  const startedAt = Date.now();
+  const logger = createLogger({
+    base: { projectId, fragmentId: fragmentId ?? null },
+  });
+
+  const sandbox = await deps.sandboxPort.create(SANDBOX_TEMPLATE, {
+    timeoutMs: ONE_HOUR_MS,
+  });
+  await sandbox.setTimeout(ONE_HOUR_MS);
+
+  const sandboxExpiresAt = new Date(Date.now() + ONE_HOUR_MS).toISOString();
+
+  await cleanupTemplateArtifacts(sandbox, logger);
+
+  const baseFragment = await resolveBaseFragment({
+    db: deps.db,
+    projectId,
+    fragmentId,
+  });
+
+  if (fragmentId && !baseFragment) {
+    logger.warn("requested base fragment was not found in the project", {
+      requestedFragmentId: fragmentId,
+    });
+  }
+
+  const baseFiles = await seedSandboxFromFragment(sandbox, baseFragment);
+
+  logger.info("sandbox prepared", {
+    sandboxId: sandbox.id,
+    baseFragmentId: baseFragment?.id ?? null,
+    seededFiles: Object.keys(baseFiles).length,
+  });
 
   let result: Awaited<ReturnType<typeof runCodeGenerationAttempt>> | null = null;
 
-  if (SHOULD_USE_TOOL_AGENT) {
+  if (shouldUseToolAgent()) {
     const attempts: Array<{ label: string; model: ReturnType<typeof gemini> | ReturnType<typeof perplexity> }> = [
       ...(process.env.PERPLEXITY_API_KEY
         ? PERPLEXITY_PRIMARY_MODELS.map((modelName) => ({
@@ -494,86 +617,104 @@ export async function runCodeAgentWorkflow({
     for (const attempt of attempts) {
       try {
         result = await runCodeGenerationAttempt({
+          baseFileCount: Object.keys(baseFiles).length,
+          db: deps.db,
           model: attempt.model,
           projectId,
-          sandboxId,
+          sandbox,
           value,
         });
-        console.log(`[runCodeAgentWorkflow] tool agent served by ${attempt.label}`);
+        logger.info("tool agent served the run", { provider: attempt.label });
         break;
       } catch (error) {
-        console.log(`[runCodeAgentWorkflow] tool agent ${attempt.label} failed: ${error instanceof Error ? error.message : String(error)}`);
+        logger.warn("tool agent attempt failed", {
+          provider: attempt.label,
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
     }
   }
 
-  const sandboxUrl = `https://${sandbox.getHost(3000)}`;
+  const sandboxUrl = sandbox.getUrl(3000);
+
+  let generated: {
+    files: Record<string, string>;
+    response: string;
+    summary: string;
+    title: string;
+  };
 
   if (!result) {
-    const fallback = await generateFilesWithoutTools({
+    generated = await generateFilesWithoutTools({
+      db: deps.db,
       projectId,
-      sandboxId,
+      sandbox,
       value,
+      existingFiles: baseFiles,
     });
+  } else {
+    const summary = result.state.data.summary;
+    const files = result.state.data.files || {};
 
-    return {
-      files: fallback.files,
-      response: fallback.response.trim(),
-      sandboxUrl,
-      summary: fallback.summary.trim(),
-      title: fallback.title.trim(),
-    };
+    if (!summary || Object.keys(files).length === 0) {
+      generated = await generateFilesWithoutTools({
+        db: deps.db,
+        projectId,
+        sandbox,
+        value,
+        existingFiles: baseFiles,
+      });
+    } else {
+      const [fragmentTitleResult, responseResult] = await Promise.all([
+        runAgentWithFallback({
+          input: summary,
+          perplexityModels: PERPLEXITY_FAST_MODELS,
+          geminiModels: GEMINI_FAST_MODELS,
+          buildAgent: (model) => createAgent({
+            name: "fragment-title-generator",
+            description: "A Fragment Title Generator Agent",
+            system: FRAGMENT_TITLE_PROMPT,
+            model,
+          }),
+        }),
+        runAgentWithFallback({
+          input: summary,
+          perplexityModels: PERPLEXITY_FAST_MODELS,
+          geminiModels: GEMINI_FAST_MODELS,
+          buildAgent: (model) => createAgent({
+            name: "response-generator",
+            description: "A Response Generator Agent",
+            system: RESPONSE_PROMPT,
+            model,
+          }),
+        }),
+      ]);
+
+      generated = {
+        files,
+        response: getTextOutputContent(responseResult.output, "Here you go").trim(),
+        summary,
+        title: getTextOutputContent(fragmentTitleResult.output, "Fragment").trim(),
+      };
+    }
   }
 
-  const summary = result.state.data.summary;
-  const files = result.state.data.files || {};
+  const captured = await captureResultFiles(sandbox, generated.files, logger);
 
-  if (!summary || Object.keys(files).length === 0) {
-    const fallback = await generateFilesWithoutTools({
-      projectId,
-      sandboxId,
-      value,
-    });
-
-    return {
-      files: fallback.files,
-      response: fallback.response.trim(),
-      sandboxUrl,
-      summary: fallback.summary.trim(),
-      title: fallback.title.trim(),
-    };
-  }
-
-  const [fragmentTitleResult, responseResult] = await Promise.all([
-    runAgentWithFallback({
-      input: summary,
-      perplexityModels: PERPLEXITY_FAST_MODELS,
-      geminiModels: GEMINI_FAST_MODELS,
-      buildAgent: (model) => createAgent({
-        name: "fragment-title-generator",
-        description: "A Fragment Title Generator Agent",
-        system: FRAGMENT_TITLE_PROMPT,
-        model,
-      }),
-    }),
-    runAgentWithFallback({
-      input: summary,
-      perplexityModels: PERPLEXITY_FAST_MODELS,
-      geminiModels: GEMINI_FAST_MODELS,
-      buildAgent: (model) => createAgent({
-        name: "response-generator",
-        description: "A Response Generator Agent",
-        system: RESPONSE_PROMPT,
-        model,
-      }),
-    }),
-  ]);
+  logger.info("generation finished", {
+    durationMs: Date.now() - startedAt,
+    fileCount: Object.keys(captured.files).length,
+    snapshotComplete: captured.complete,
+  });
 
   return {
-    files,
-    response: getTextOutputContent(responseResult.output, "Here you go").trim(),
+    files: captured.files,
+    response: generated.response.trim(),
     sandboxUrl,
-    summary,
-    title: getTextOutputContent(fragmentTitleResult.output, "Fragment").trim(),
+    sandboxId: sandbox.id,
+    sandboxExpiresAt,
+    snapshotComplete: captured.complete,
+    summary: generated.summary.trim(),
+    title: generated.title.trim(),
   };
 }

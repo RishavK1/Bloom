@@ -107,11 +107,12 @@ describe("e2bSandboxPort", () => {
     });
   });
 
-  it("lists files recursively", async () => {
+  it("lists files recursively without descending into excluded directories", async () => {
     mocks.files.list.mockImplementation(async (path: string) => {
       if (path === "/home/user") {
         return [
           { name: "app", path: "/home/user/app", type: "dir", size: 0 },
+          { name: "node_modules", path: "/home/user/node_modules", type: "dir", size: 0 },
           { name: "package.json", path: "/home/user/package.json", type: "file", size: 12 },
         ];
       }
@@ -120,10 +121,13 @@ describe("e2bSandboxPort", () => {
     });
     const handle = await e2bSandboxPort.create("bloom-template");
 
-    await expect(handle.listFiles("/home/user")).resolves.toEqual([
+    await expect(
+      handle.listFiles("/home/user", { excludeDirectories: ["node_modules"] }),
+    ).resolves.toEqual([
       { path: "/home/user/app", type: "dir", size: 0 },
       { path: "/home/user/app/page.tsx", type: "file", size: 5 },
       { path: "/home/user/package.json", type: "file", size: 12 },
     ]);
+    expect(mocks.files.list).not.toHaveBeenCalledWith("/home/user/node_modules");
   });
 });

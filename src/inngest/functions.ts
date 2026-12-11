@@ -11,6 +11,7 @@ export const codeAgentFunction = inngest.createFunction(
     const workflowInput = z.object({
       projectId: z.string(),
       value: z.string(),
+      fragmentId: z.string().optional(),
     }).parse(event.data);
 
     const workflowResult = await step.run("run-code-agent", async () => {
@@ -41,6 +42,9 @@ export const codeAgentFunction = inngest.createFunction(
           fragments: {
             create: {
               sandboxUrl: workflowResult.sandboxUrl,
+              sandboxId: workflowResult.sandboxId,
+              sandboxExpiresAt: new Date(workflowResult.sandboxExpiresAt),
+              snapshotComplete: workflowResult.snapshotComplete,
               title: workflowResult.title,
               files: workflowResult.files,
             }
@@ -50,6 +54,7 @@ export const codeAgentFunction = inngest.createFunction(
     })
     return {
       url: workflowResult.sandboxUrl,
+      sandboxId: workflowResult.sandboxId,
       title: workflowResult.title,
       files: workflowResult.files,
       summary: workflowResult.summary,
