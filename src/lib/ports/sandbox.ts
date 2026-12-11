@@ -16,6 +16,14 @@ export interface SandboxCommandResult {
   exitCode: number;
 }
 
+/** Provider-independent signal that a sandbox no longer exists. */
+export class SandboxNotFoundError extends Error {
+  constructor(id: string) {
+    super(`Sandbox ${id} not found`);
+    this.name = "SandboxNotFoundError";
+  }
+}
+
 export interface SandboxRunOptions {
   onStdout?: (data: string) => void;
   onStderr?: (data: string) => void;
@@ -30,6 +38,7 @@ export interface SandboxHandle {
   readonly id: string;
   getUrl(port: number): string;
   writeFiles(files: Record<string, string>): Promise<void>;
+  removeFiles(paths: readonly string[]): Promise<void>;
   readFile(path: string): Promise<string>;
   listFiles(
     root: string,

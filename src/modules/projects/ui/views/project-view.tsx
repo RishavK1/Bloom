@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/tabs";
 
 import { MessagesContainer } from "../components/messages-container";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Fragment } from "@prisma/client";
 import { ProjectHeader } from "../components/project-header";
 import { FragmentWeb } from "../components/fragment-web";
@@ -37,6 +37,14 @@ export const ProjectView = ({ projectId }: Props) => {
     const [activeFragment, setActiveFragment] = useState<Fragment | null>(null);
     const [tabState, setTabState] = useState<"preview" | "code">("preview");
     const [mobileView, setMobileView] = useState<"chat" | "preview">("chat");
+    const [isDesktop, setIsDesktop] = useState<boolean | null>(null);
+    useEffect(() => {
+        const media = window.matchMedia("(min-width: 768px)");
+        const update = () => setIsDesktop(media.matches);
+        update();
+        media.addEventListener("change", update);
+        return () => media.removeEventListener("change", update);
+    }, []);
 
     return (
         <div className="h-screen flex flex-col">
@@ -92,7 +100,7 @@ export const ProjectView = ({ projectId }: Props) => {
 
                             </div>
                             <TabsContent value="preview">
-                            {!!activeFragment && <FragmentWeb data={activeFragment} />}
+                            {isDesktop && !!activeFragment && <FragmentWeb data={activeFragment} />}
 
                             </TabsContent>
                             <TabsContent value="code" className="min-h-0"> 
@@ -163,7 +171,7 @@ export const ProjectView = ({ projectId }: Props) => {
                             </div>
                             <div className="flex-1 min-h-0">
                                 <TabsContent value="preview" className="h-full m-0">
-                                    {!!activeFragment && <FragmentWeb data={activeFragment} />}
+                                    {isDesktop === false && mobileView === "preview" && !!activeFragment && <FragmentWeb data={activeFragment} />}
                                 </TabsContent>
                                 <TabsContent value="code" className="h-full m-0"> 
                                     {

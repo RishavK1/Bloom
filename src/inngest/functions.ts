@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { inngest } from "./client";
 import { prisma } from "@/lib/db";
+import { settleGenerationPreviews } from "@/lib/previews";
+import { e2bSandboxPort } from "@/lib/adapters/e2b-sandbox";
 import { runCodeAgentWorkflow } from "./run-code-agent";
 
 export const codeAgentFunction = inngest.createFunction(
@@ -22,6 +24,19 @@ export const codeAgentFunction = inngest.createFunction(
       !workflowResult.summary
       || Object.keys(workflowResult.files || {}).length === 0;
 
+    // Pause before publishing the fragment to polling clients. Otherwise an
+    // open request can race with this pause and leave a visible iframe asleep.
+    const pausedAt = await step.run("pause-completed-preview", async () => {
+      if (isError) return null;
+      try {
+        await e2bSandboxPort.pause(workflowResult.sandboxId);
+        return new Date().toISOString();
+      } catch (error) {
+        console.error("[codeAgentFunction] preview pause failed", error);
+        return null;
+      }
+    });
+
     await step.run("save-result", async () => {
       if (isError) {
         return await prisma.message.create({
@@ -33,7 +48,7 @@ export const codeAgentFunction = inngest.createFunction(
           }
         })
       }
-      return await prisma.message.create({
+      const createdMessage = await prisma.message.create({
         data: {
           projectId: workflowInput.projectId,
           content: workflowResult.response,
@@ -45,12 +60,39 @@ export const codeAgentFunction = inngest.createFunction(
               sandboxId: workflowResult.sandboxId,
               sandboxExpiresAt: new Date(workflowResult.sandboxExpiresAt),
               snapshotComplete: workflowResult.snapshotComplete,
+              pausedAt: pausedAt ? new Date(pausedAt) : null,
               title: workflowResult.title,
               files: workflowResult.files,
             }
           }
-        }
+        },
+        include: {
+          fragments: true,
+        },
       })
+
+      // Preview hygiene must never fail a successful generation, so it is
+      // best-effort and isolated from the write above.
+      try {
+        const project = await prisma.project.findUnique({
+          where: { id: workflowInput.projectId },
+          select: { userId: true },
+        });
+
+        if (project && createdMessage.fragments) {
+          await settleGenerationPreviews({
+            userId: project.userId,
+            fragmentId: createdMessage.fragments.id,
+          });
+        }
+      } catch (error) {
+        console.error(
+          "[codeAgentFunction] preview lifecycle failed",
+          error instanceof Error ? error.message : error,
+        );
+      }
+
+      return createdMessage;
     })
     return {
       url: workflowResult.sandboxUrl,
