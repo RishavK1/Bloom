@@ -5,7 +5,8 @@ import { prisma } from "@/lib/db";
 import { fragmentFiles } from "@/lib/fragments";
 import { restoreFragment } from "@/lib/restore-fragment";
 import { createLogger, type Logger } from "@/lib/logger";
-import type { SandboxPort } from "@/lib/ports/sandbox";
+import type { SandboxHandle, SandboxPort } from "@/lib/ports/sandbox";
+import { checkPreviewHealth } from "@/lib/preview-health";
 import { SandboxNotFoundError } from "@/lib/ports/sandbox";
 import {
   previewStatus,
@@ -26,6 +27,7 @@ export interface PreviewDeps {
   sandboxPort: SandboxPort;
   logger: Logger;
   now: () => Date;
+  checkHealth?: (sandbox: SandboxHandle) => Promise<boolean>;
 }
 
 /** How many paused sandboxes a user may keep before the oldest are released. */
@@ -135,6 +137,7 @@ async function tryResume(
       timeoutMs: SANDBOX_TIMEOUT_MS,
     });
     await handle.setTimeout(SANDBOX_TIMEOUT_MS);
+    const healthy = await (deps.checkHealth ?? checkPreviewHealth)(handle);
 
     const sandboxExpiresAt = new Date(deps.now().getTime() + SANDBOX_TIMEOUT_MS);
 
@@ -160,7 +163,7 @@ async function tryResume(
       sandboxId: fragment.sandboxId,
     });
 
-    return toPreviewState(
+    const state = toPreviewState(
       {
         ...fragment,
         pausedAt: null,
@@ -168,6 +171,7 @@ async function tryResume(
       },
       deps.now(),
     );
+    return healthy ? state : { ...state, status: "unavailable" };
   } catch (error) {
     if (!(error instanceof SandboxNotFoundError)) throw error;
     deps.logger.warn("preview resume failed; relaunching from snapshot", {
@@ -209,6 +213,7 @@ async function relaunchPreview(
   try {
     await cleanupTemplateArtifacts(sandbox, deps.logger);
     await restoreFragment(sandbox, fragment);
+    const healthy = await (deps.checkHealth ?? checkPreviewHealth)(sandbox);
 
     const sandboxUrl = sandbox.getUrl(3000);
     const sandboxExpiresAt = new Date(deps.now().getTime() + SANDBOX_TIMEOUT_MS);
@@ -246,7 +251,7 @@ async function relaunchPreview(
       fileCount: Object.keys(files).length,
     });
 
-    return toPreviewState(
+    const state = toPreviewState(
       {
         ...fragment,
         sandboxId: sandbox.id,
@@ -256,6 +261,7 @@ async function relaunchPreview(
       },
       deps.now(),
     );
+    return healthy ? state : { ...state, status: "unavailable" };
   } catch (error) {
     await deps.sandboxPort.kill(sandbox.id).catch(() => undefined);
     throw error;

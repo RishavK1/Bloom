@@ -57,4 +57,19 @@ describe("FragmentWeb lifecycle", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByTitle("Website preview")).toHaveAttribute("src", "https://rebuilt.example.test"));
   });
+
+  it("hides an expired iframe and offers recovery when returning to the tab", async () => {
+    mocks.mutateAsync.mockResolvedValue({
+      ...running("https://awake.example.test"),
+      sandboxExpiresAt: new Date(Date.now() + 3600000),
+    });
+    render(<FragmentWeb data={fragment()} />);
+    await screen.findByTitle("Website preview");
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 7200000);
+    try {
+      fireEvent.focus(window);
+      expect(screen.queryByTitle("Website preview")).toBeNull();
+      expect(screen.getByRole("alert")).toHaveTextContent("Preview session expired");
+    } finally { now.mockRestore(); }
+  });
 });

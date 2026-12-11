@@ -5,11 +5,33 @@ import { prisma } from "@/lib/db";
 import { settleGenerationPreviews } from "@/lib/previews";
 import { e2bSandboxPort } from "@/lib/adapters/e2b-sandbox";
 import { runCodeAgentWorkflow } from "./run-code-agent";
+import { durableGeneration } from "./durable-generation";
+import { createGenerationService } from "@/lib/generations";
 
 export const codeAgentFunction = inngest.createFunction(
-  { id: "code-agent" },
+  {
+    id: "code-agent",
+    // Automatic re-generation is not an explicit user retry. Do not rerun a
+    // partially completed model call; terminalize and let the user retry.
+    retries: 0,
+    concurrency: { limit: 1, key: "event.data.projectId" },
+    onFailure: async ({ event, error }) => {
+      const runId = event.data.event.data.runId;
+      if (typeof runId === "string") {
+        const failed = await createGenerationService(prisma).fail(runId, error);
+        if (failed?.sandboxId && failed.status !== "SUCCEEDED") {
+          await e2bSandboxPort.kill(failed.sandboxId).catch((cleanupError) =>
+            console.error("[generation] terminal sandbox cleanup failed", { runId, cleanupError }),
+          );
+        }
+      }
+    },
+  },
   { event: "code.agent/run" },
   async ({ event, step }) => {
+    if (typeof event.data.runId === "string") {
+      return durableGeneration(event.data.runId, step);
+    }
     const workflowInput = z.object({
       projectId: z.string(),
       value: z.string(),

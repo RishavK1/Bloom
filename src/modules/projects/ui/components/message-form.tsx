@@ -9,7 +9,8 @@ import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
 import { Button } from "@/components/ui/button";
 import { Form, FormField } from "@/components/ui/form";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { submissionKey } from "@/lib/submission-key";
 import { Usage } from "./usage";
 import { useRouter } from "next/navigation";
 interface Props {
@@ -25,6 +26,7 @@ const formSchema = z.object({
         .max(10000, "Message is too long"),
 });
 export const MessageForm = ({ projectId, activeFragmentId, quickActionPrompt, onQuickActionUsed }: Props) => {
+    const request = useRef<ReturnType<typeof submissionKey> | null>(null);
 
     const trpc = useTRPC();
     const router = useRouter();
@@ -52,6 +54,7 @@ export const MessageForm = ({ projectId, activeFragmentId, quickActionPrompt, on
     }, [quickActionPrompt, form, onQuickActionUsed]);
     const createMessage = useMutation(trpc.messages.create.mutationOptions({
         onSuccess: () => {
+            request.current = null;
             form.reset();
             queryClient.invalidateQueries(
                 trpc.messages.getMany.queryOptions({ projectId })
@@ -66,9 +69,13 @@ export const MessageForm = ({ projectId, activeFragmentId, quickActionPrompt, on
         }
     }))
     const onSubmit = async (values: z.infer<typeof formSchema>) => {
+        request.current = submissionKey(request.current, JSON.stringify({
+            value: values.value, projectId, fragmentId: activeFragmentId ?? null,
+        }));
         await createMessage.mutateAsync({
             value: values.value,
             projectId,
+            requestId: request.current.id,
             ...(activeFragmentId ? { fragmentId: activeFragmentId } : {}),
         });
     }

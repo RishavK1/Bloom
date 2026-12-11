@@ -4,7 +4,7 @@ import "./globals.css";
 import { TRPCReactProvider } from "@/trpc/client";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "next-themes";
-import { Analytics } from "@vercel/analytics/next";
+import { SiteAnalytics } from "@/components/site-analytics";
 
 export const metadata: Metadata = {
   title: "Bloom - Build Apps with AI",
@@ -33,7 +33,7 @@ export default function RootLayout({
         <Toaster />
         {children}
         </ThemeProvider>
-        <Analytics />
+        <SiteAnalytics />
       </body>
     </html>
     </TRPCReactProvider>

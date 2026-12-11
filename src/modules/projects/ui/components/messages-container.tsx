@@ -6,6 +6,7 @@ import { MessageCard } from "./message-card";
 import { MessageForm } from "./message-form";
 import { Fragment } from "@prisma/client";
 import { MessageLoading } from "./message-loading";
+import { RetryGeneration } from "./retry-generation";
 
 interface Props {
     projectId: string;
@@ -54,6 +55,7 @@ export const MessagesContainer = ({ projectId, activeFragment, setActiveFragment
                 <div className="pt-2 pr-1">
                     {
                         messages.map((message) => (
+                            <div key={message.id}>
                             <MessageCard
                                 key={message.id}
                                 content={message.content}
@@ -65,6 +67,12 @@ export const MessagesContainer = ({ projectId, activeFragment, setActiveFragment
                                 type={message.type}
                                 onQuickAction={handleQuickAction}
                             />
+                            {message.run?.status === "FAILED" && (
+                                <div className="px-4 pb-4">
+                                    <RetryGeneration key={message.run.id} run={message.run} projectId={projectId} />
+                                </div>
+                            )}
+                            </div>
                         ))
                     }
                     {isLastMessageUser && <MessageLoading/>}

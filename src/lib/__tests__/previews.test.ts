@@ -37,6 +37,7 @@ function makeDeps(db: Partial<Record<keyof PreviewDeps["db"]["fragment"], unknow
     db: { fragment: db } as unknown as PreviewDeps["db"],
     logger: createLogger({ sink: () => undefined }),
     now: () => NOW,
+    checkHealth: async () => true,
   };
 }
 
@@ -62,6 +63,22 @@ describe("previewStatus", () => {
 });
 
 describe("ensurePreview", () => {
+  it("does not claim a preview is ready when its server responds with errors", async () => {
+    const port = createFakeSandboxPort();
+    const sandbox = await port.create("template");
+    const deps = {
+      ...makeDeps({
+        findFirst: vi.fn().mockResolvedValue(makeFragment({ sandboxId: sandbox.id })),
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      }),
+      sandboxPort: port,
+      checkHealth: async () => false,
+    };
+    const state = await ensurePreview({ fragmentId: "fragment-1", userId: "user-1", deps });
+    expect(state?.status).toBe("unavailable");
+    expect(port.created).toHaveLength(1);
+  });
   it("does not create a replacement after a transient provider failure", async () => {
     const port = createFakeSandboxPort();
     vi.spyOn(port, "connect").mockRejectedValue(new Error("provider unavailable"));

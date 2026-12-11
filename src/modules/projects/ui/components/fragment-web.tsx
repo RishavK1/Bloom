@@ -21,7 +21,7 @@ interface Props {
 
 type Viewport = "desktop" | "tablet" | "mobile";
 
-type WakeState = "ready" | "waking" | "unavailable";
+type WakeState = "ready" | "waking" | "unavailable" | "expired";
 
 const VIEWPORTS: { id: Viewport; label: string; icon: typeof MonitorIcon; width: number | null }[] = [
     { id: "desktop", label: "Desktop", icon: MonitorIcon, width: null },
@@ -38,6 +38,7 @@ export const FragmentWeb = ({ data }: Props) => {
     const [wakeState, setWakeState] = useState<WakeState>("waking");
     const [attempt, setAttempt] = useState(0);
     const [resolvedFragmentId, setResolvedFragmentId] = useState<string | null>(null);
+    const [expiresAt, setExpiresAt] = useState<number | null>(null);
 
     const ensurePreview = useMutation(
         trpc.fragments.ensurePreview.mutationOptions()
@@ -58,6 +59,7 @@ export const FragmentWeb = ({ data }: Props) => {
                 }
 
                 setPreviewUrl(state.sandboxUrl);
+                setExpiresAt(state.sandboxExpiresAt ? new Date(state.sandboxExpiresAt).getTime() : null);
                 setWakeState("ready");
                 setFragmentKey((prev) => prev + 1);
             },
@@ -69,6 +71,22 @@ export const FragmentWeb = ({ data }: Props) => {
         );
         return () => { cancelled = true; };
     }, [data.id, attempt, mutateAsync]);
+
+    useEffect(() => {
+        if (wakeState !== "ready" || expiresAt === null) return;
+        const expire = () => {
+            if (Date.now() >= expiresAt) setWakeState("expired");
+        };
+        const timeout = window.setTimeout(expire, Math.max(0, expiresAt - Date.now()));
+        // Background-tab timers can be throttled; check again on return.
+        document.addEventListener("visibilitychange", expire);
+        window.addEventListener("focus", expire);
+        return () => {
+            window.clearTimeout(timeout);
+            document.removeEventListener("visibilitychange", expire);
+            window.removeEventListener("focus", expire);
+        };
+    }, [wakeState, expiresAt]);
 
     const onRefresh = () => {
         setAttempt((prev) => prev + 1);
@@ -84,7 +102,7 @@ export const FragmentWeb = ({ data }: Props) => {
 
     const activeViewport = VIEWPORTS.find((v) => v.id === viewport) ?? VIEWPORTS[0];
     const isWaking = wakeState === "waking" || resolvedFragmentId !== data.id;
-    const isUnavailable = !isWaking && wakeState === "unavailable";
+    const isUnavailable = !isWaking && (wakeState === "unavailable" || wakeState === "expired");
 
     return (
         <div className="flex flex-col w-full h-full">
@@ -164,7 +182,7 @@ export const FragmentWeb = ({ data }: Props) => {
                             <AlertCircleIcon className="size-6" />
                             <div className="max-w-md space-y-1">
                                 <p className="text-sm font-medium text-foreground">
-                                    Preview could not be opened
+                                    {wakeState === "expired" ? "Preview session expired" : "Preview could not be opened"}
                                 </p>
                                 <p className="text-sm">
                                     Try again to resume or rebuild this version. Its saved code is still available in the Code tab.
@@ -182,6 +200,7 @@ export const FragmentWeb = ({ data }: Props) => {
                             className="h-full w-full"
                             sandbox="allow-forms allow-scripts allow-same-origin"
                             loading="lazy"
+                            onError={() => setWakeState("unavailable")}
                             src={previewUrl ?? ""}
                         ></iframe>
                     )}
