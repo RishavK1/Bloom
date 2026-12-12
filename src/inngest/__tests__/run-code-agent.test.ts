@@ -8,6 +8,7 @@ import {
 import { createLogger } from "@/lib/logger";
 import { createFakeSandboxPort } from "@/test/fakes/sandbox";
 import { installStarter, startStarterPreview } from "@/lib/starter";
+import { PREVIEW_HEALTH_COMMAND } from "@/lib/preview-health";
 vi.mock("@/lib/starter", () => ({
   installStarter: vi.fn(async () => undefined),
   startStarterPreview: vi.fn(async () => undefined),
@@ -56,6 +57,11 @@ function makeDb(fragment: unknown) {
 }
 
 describe("runCodeAgentWorkflow iteration continuity", () => {
+  function healthyPort() {
+    return createFakeSandboxPort({ commands: {
+      [PREVIEW_HEALTH_COMMAND]: { exitCode: 0, stdout: "200", stderr: "" },
+    } });
+  }
   beforeEach(() => {
     vi.stubEnv("VERCEL", "1");
     vi.stubEnv("PERPLEXITY_API_KEY", "");
@@ -90,7 +96,7 @@ describe("runCodeAgentWorkflow iteration continuity", () => {
     const { db, findFirst } = makeDb(makeBaseFragment({ "unrelated.ts": "newer version" }));
     await runCodeAgentWorkflow(
       { projectId: "project-1", value: "request", fragmentId: null },
-      { sandboxPort: createFakeSandboxPort(), db },
+      { sandboxPort: healthyPort(), db },
     );
     expect(findFirst).not.toHaveBeenCalled();
   });
@@ -130,6 +136,25 @@ describe("runCodeAgentWorkflow iteration continuity", () => {
     expect(port.killed).toEqual(port.created);
   });
 
+  it.each(["500", "000"])("rejects a theme edit with HTTP %s even when TypeScript passes", async (status) => {
+    vi.stubGlobal("fetch", vi.fn(async () => geminiResponse({
+      summary: "Theme updated", response: "Completely overhauled the theme", title: "Theme",
+      files: [
+        { path: "app/page.tsx", content: "page" },
+        { path: "app/globals.css", content: "@layer base { * { @apply outline-ring/50; } }" },
+      ],
+    })));
+    const { db } = makeDb(null);
+    const port = createFakeSandboxPort({ commands: {
+      [PREVIEW_HEALTH_COMMAND]: { exitCode: 0, stdout: status, stderr: "" },
+    } });
+    await expect(runCodeAgentWorkflow(
+      { projectId: "project-1", value: "change the theme", fragmentId: null },
+      { sandboxPort: port, db },
+    )).rejects.toThrow("preview");
+    expect(port.killed).toEqual(port.created);
+  });
+
   it("seeds the selected fragment and snapshots the complete source tree", async () => {
     const fetchMock = vi.fn(async () =>
       geminiResponse({
@@ -150,7 +175,7 @@ describe("runCodeAgentWorkflow iteration continuity", () => {
       "lib/theme.ts": "export const theme = 'dark';",
     });
     const { db, findFirst, findMany } = makeDb(baseFragment);
-    const port = createFakeSandboxPort();
+    const port = healthyPort();
 
     const result = await runCodeAgentWorkflow(
       {
@@ -208,7 +233,7 @@ describe("runCodeAgentWorkflow iteration continuity", () => {
     );
 
     const { db, findFirst } = makeDb(null);
-    const port = createFakeSandboxPort();
+    const port = healthyPort();
 
     const result = await runCodeAgentWorkflow(
       { projectId: "project-1", value: "build a page" },

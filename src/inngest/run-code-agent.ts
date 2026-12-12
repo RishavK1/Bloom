@@ -37,6 +37,7 @@ import { FRAGMENT_TITLE_PROMPT, PROMPT, RESPONSE_PROMPT } from "../prompt";
 import { lastAssistantTextMessageContent } from "./utils";
 import { assertBuilderPath, BUILDER_INSTRUCTIONS } from "../lib/builder-policy";
 import { installStarter, startStarterPreview } from "../lib/starter";
+import { checkPreviewHealth } from "../lib/preview-health";
 
 interface AgentState {
   summary: string;
@@ -707,6 +708,12 @@ async function generateInSandbox(
     {timeoutMs:90000},
   );
   if (checked.exitCode !== 0) throw new Error("The generated website did not pass typechecking. Please retry with a more specific request.");
+  // TypeScript does not compile CSS or render the page. Request the actual
+  // app before returning a RESULT so broken theme edits cannot replace the
+  // last working version or display an unverified success response.
+  if (!await checkPreviewHealth(sandbox)) {
+    throw new Error("The generated website preview did not load successfully. Your previous version and published website are unchanged.");
+  }
   const captured = await captureResultFiles(sandbox, generated.files, logger);
 
   logger.info("generation finished", {

@@ -17,6 +17,8 @@ export const BUILDER_INSTRUCTIONS = `
 - Preserve the user's selected version and existing working features. New edits must not silently update the live site.
 - Use truthful metadata and page titles. Do not leave Create Next App branding.
 - Client components need a quoted "use client" directive before imports; semicolons are valid.
+- When changing a theme, preserve Tailwind @theme mappings for existing semantic utilities (ring, border, input, primary, muted, card, etc.). Change their underlying CSS variable values instead of removing the mappings. TypeScript checks alone do not validate CSS.
+- Theme-only edits must preserve application behaviour, localStorage keys, data formats and existing user records.
 `;
 
 export function assertBuilderPath(path: string) {
