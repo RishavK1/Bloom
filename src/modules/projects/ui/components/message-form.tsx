@@ -3,7 +3,7 @@ import { toast } from "sonner"
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import TextAreaAutosize from "react-textarea-autosize";
-import { ArrowUpIcon, Loader2Icon, SparklesIcon } from "lucide-react";
+import { ArrowUpIcon, Loader2Icon, PencilLineIcon } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
@@ -79,7 +79,6 @@ export const MessageForm = ({ projectId, activeFragmentId, quickActionPrompt, on
             ...(activeFragmentId ? { fragmentId: activeFragmentId } : {}),
         });
     }
-    const [isFocused, setIsFocused] = useState(false);
     const [isEnhancing, setIsEnhancing] = useState(false);
     const showUsage = !!usage;
 
@@ -114,17 +113,13 @@ export const MessageForm = ({ projectId, activeFragmentId, quickActionPrompt, on
     const isButtonDisabled = isPending || !form.formState.isValid;
     return (
         <Form {...form}>
-            {showUsage && (
-                <Usage points={usage.remainingPoints} msBeforeNext={usage.msBeforeNext} />
-            )}
             <form
                 onSubmit={form.handleSubmit(onSubmit)}
                 className={cn(
-                    "relative border p-4 pt-1 rounded-xl bg-sidebar dark:bg-sidebar transition-all",
-                    isFocused && "shadow-xs",
-                    showUsage && "rounded-t-tone",
+                    "relative rounded-2xl border bg-background p-3 focus-within:border-ring",
                 )}
             >
+                {showUsage && <Usage points={usage.remainingPoints} msBeforeNext={usage.msBeforeNext} />}
                 <FormField
                     control={form.control}
                     name="value"
@@ -132,12 +127,12 @@ export const MessageForm = ({ projectId, activeFragmentId, quickActionPrompt, on
                         <TextAreaAutosize
                             {...field}
                             disabled={isPending}
-                            onFocus={() => setIsFocused(true)}
-                            onBlur={() => setIsFocused(false)}
                             minRows={2}
                             maxRows={8}
-                            className="pt-4 resize-none border-none w-full outline-none bg-transparent"
-                            placeholder="What do you want to build?"
+                            className="workspace-scroll w-full resize-none border-none bg-transparent py-3 text-sm leading-6 outline-none placeholder:text-muted-foreground"
+                            aria-label="Message Bloom"
+                            aria-invalid={!!form.formState.errors.value}
+                            placeholder="Ask Bloom to change something…"
                             onKeyDown={(e) => {
                                 if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                                     e.preventDefault();
@@ -147,11 +142,12 @@ export const MessageForm = ({ projectId, activeFragmentId, quickActionPrompt, on
                         />
                     )}
                 />
-                <div className="flex gap-x-2 items-end justify-between pt-2">
-                    <div className="text-[10px] text-muted-foreground font-mono">
+                {form.formState.errors.value && <p role="alert" className="pb-2 text-sm text-destructive">{form.formState.errors.value.message}</p>}
+                <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs text-muted-foreground">
                         <kbd className="mt-auto pointer-events-none inline-flex h-5 
-                        select-none items-center gap-1 rounded-border bg-muted px-1.5 font-mono
-                        text-[10px] font-medium text-muted-foreground
+                        select-none items-center gap-1 rounded bg-muted px-1.5 font-mono
+                        text-xs font-medium text-muted-foreground
                          ">
                             <span>&#8984;</span>Enter
                         </kbd>
@@ -164,24 +160,27 @@ export const MessageForm = ({ projectId, activeFragmentId, quickActionPrompt, on
                             size="icon"
                             onClick={handleEnhance}
                             disabled={isPending || isEnhancing || !form.getValues("value").trim()}
-                            className="size-8 rounded-full"
-                            title="Enhance prompt with AI"
+                            className="size-11 rounded-full md:size-8"
+                            aria-label="Refine prompt"
+                            title="Refine prompt"
                         >
                             {isEnhancing ? (
-                                <Loader2Icon className="size-4 animate-spin" />
+                                <Loader2Icon className="size-4 motion-safe:animate-spin" />
                             ) : (
-                                <SparklesIcon className="size-4" />
+                                <PencilLineIcon className="size-4" />
                             )}
                         </Button>
                         <Button
+                            type="submit"
+                            aria-label={isPending ? "Sending message" : "Send message"}
                             disabled={isButtonDisabled}
                             className={cn(
-                                "size-8 rounded-full",
+                                "size-11 rounded-full md:size-8",
                                 isButtonDisabled && "bg-muted-foreground border"
                             )}>
                             {
                                 isPending ?
-                                    <Loader2Icon className="size-4 animate-spin" />
+                                    <Loader2Icon className="size-4 motion-safe:animate-spin" />
                                     :
                                     <ArrowUpIcon className="size-4" />
                             }

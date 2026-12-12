@@ -16,7 +16,8 @@ interface Props {
 export const MessagesContainer = ({ projectId, activeFragment, setActiveFragment }: Props) => {
     const trpc = useTRPC();
 
-    const bottonRef = useRef<HTMLDivElement>(null);
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const followLatest = useRef(true);
     const lastAssistantMessageIdRef = useRef<string | null>(null);
     const [quickActionPrompt, setQuickActionPrompt] = useState<string>("");
     const { data: messages } = useSuspenseQuery(trpc.messages.getMany.queryOptions({
@@ -39,8 +40,11 @@ export const MessagesContainer = ({ projectId, activeFragment, setActiveFragment
     }, [messages, setActiveFragment]);
 
     useEffect(() => {
-        bottonRef.current?.scrollIntoView();
-    }, [messages.length]);
+        const scroller = scrollRef.current;
+        if (scroller && (followLatest.current || messages[messages.length - 1]?.role === "USER")) {
+            scroller.scrollTop = scroller.scrollHeight;
+        }
+    }, [messages, activeFragment?.id]);
 
     const lastMessage = messages[messages.length - 1];
     const isLastMessageUser = lastMessage?.role === "USER";
@@ -51,8 +55,12 @@ export const MessagesContainer = ({ projectId, activeFragment, setActiveFragment
     
     return (
         <div className="flex flex-col flex-1 min-h-0">
-            <div className=" flex-1 min-h-0 overflow-y-auto">
-                <div className="pt-2 pr-1">
+            <div ref={scrollRef} className="workspace-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
+                onScroll={event => {
+                    const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+                    followLatest.current = scrollHeight - scrollTop - clientHeight < 96;
+                }}>
+                <div className="min-w-0 px-4 pt-4">
                     {
                         messages.map((message) => (
                             <div key={message.id}>
@@ -76,10 +84,9 @@ export const MessagesContainer = ({ projectId, activeFragment, setActiveFragment
                         ))
                     }
                     {isLastMessageUser && <MessageLoading/>}
-                    <div ref={bottonRef} />
                 </div>
             </div>
-            <div className="shrink-0 p-3 pt-2">
+            <div className="shrink-0 px-3 pb-3 pt-2">
                 <MessageForm
                     projectId={projectId}
                     activeFragmentId={activeFragment?.id ?? null}

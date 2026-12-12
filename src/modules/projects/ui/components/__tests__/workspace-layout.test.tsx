@@ -33,6 +33,14 @@ describe("whole workspace structure", () => {
     expect(screen.queryByText("Website canvas")).toBeNull();
     expect(screen.getAllByLabelText("Message composer")).toHaveLength(1);
   });
+  it("keeps canvas controls inside the resizable canvas pane, not a fixed-width global header", () => {
+    render(<WorkspaceLayout {...content} />);
+    const pane = screen.getByTestId("workspace-canvas").parentElement!;
+    expect(pane).toContainElement(screen.getByLabelText("Canvas toolbar"));
+    expect(screen.getByLabelText("Canvas toolbar")).toContainElement(screen.getByRole("group", { name: "Canvas view" }));
+    expect(screen.getAllByText("Share")).toHaveLength(1);
+    expect(screen.getByLabelText("Project toolbar")).not.toContainElement(screen.getByRole("group", { name: "Canvas view" }));
+  });
   it("does not mount a sleeping preview on mobile until the user opens it", () => {
     vi.stubGlobal("matchMedia", matchMedia(false));
     render(<WorkspaceLayout {...content} />);

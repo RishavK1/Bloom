@@ -25,6 +25,24 @@ describe("FragmentWeb lifecycle", () => {
   afterEach(cleanup);
   beforeEach(() => { mocks.mutateAsync.mockReset(); });
 
+  it("renders only the isolated website in standalone mode, with no editor chrome", async () => {
+    mocks.mutateAsync.mockResolvedValue(running("https://isolated.example.test"));
+    render(<FragmentWeb data={fragment()} projectId="stable" standalone />);
+    const frame = await screen.findByTitle("Website preview");
+    expect(frame).toHaveAttribute("src", "https://isolated.example.test");
+    expect(frame).toHaveAttribute("sandbox", "allow-forms allow-scripts allow-same-origin");
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByText(/\/preview\/stable/)).toBeNull();
+  });
+  it("keeps recovery available on the clean standalone preview", async () => {
+    mocks.mutateAsync.mockRejectedValueOnce(new Error("paused"))
+      .mockResolvedValueOnce(running("https://recovered.example.test"));
+    render(<FragmentWeb data={fragment()} standalone />);
+    expect(await screen.findByRole("alert")).not.toHaveTextContent("Code tab");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTitle("Website preview")).toHaveAttribute("src", "https://recovered.example.test");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
   it("hides the paused iframe until the preview has resumed", async () => {
     let resolve!: (value: unknown) => void;
     mocks.mutateAsync.mockReturnValue(new Promise((r) => { resolve = r; }));

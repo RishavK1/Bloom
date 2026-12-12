@@ -66,25 +66,25 @@ const FileBreadcrumb = ({ filePath }: FileBreadcrumbProps) => {
             const lastSegment = pathSegments[pathSegments.length - 1];
 
             return (
-                <>
+                <Fragment>
                     <BreadcrumbItem>
                         <span className="text-muted-foreground">{firstSegment}</span>
-                        <BreadcrumbSeparator />
-                        <BreadcrumbItem>
-                            <BreadcrumbEllipsis />
-                        </BreadcrumbItem>
-                        <BreadcrumbSeparator />
-                        <BreadcrumbItem>
-                            <BreadcrumbPage className="font-medium">{lastSegment}</BreadcrumbPage>
-                        </BreadcrumbItem>
                     </BreadcrumbItem>
-                </>
+                    <BreadcrumbSeparator />
+                    <BreadcrumbItem>
+                        <BreadcrumbEllipsis />
+                    </BreadcrumbItem>
+                    <BreadcrumbSeparator />
+                    <BreadcrumbItem>
+                        <BreadcrumbPage className="font-medium">{lastSegment}</BreadcrumbPage>
+                    </BreadcrumbItem>
+                </Fragment>
             )
         }
     }
     return (
-        <Breadcrumb>
-            <BreadcrumbList>
+        <Breadcrumb className="min-w-0">
+            <BreadcrumbList className="flex-nowrap overflow-hidden [&_span]:truncate">
                 {renderBreadrumbItems()}
             </BreadcrumbList>
         </Breadcrumb>
@@ -116,20 +116,21 @@ export const FileExplorer = ({ files }: FileExplorerProps) => {
     const handleCopy = useCallback(() => {
         if (selectedFiles) {
 
-            navigator.clipboard.writeText(files[selectedFiles]);
-            setCopied(true);
-            setTimeout(() => {
-                setCopied(false);
-            }, 2000);
+            void navigator.clipboard.writeText(files[selectedFiles]).then(() => {
+                setCopied(true);
+                setTimeout(() => {
+                    setCopied(false);
+                }, 2000);
+            }).catch(() => setCopied(false));
         }
     }, [selectedFiles, files]);
     return (
-        <ResizablePanelGroup direction={isMobile ? "vertical" : "horizontal"}>
+        <ResizablePanelGroup direction={isMobile ? "vertical" : "horizontal"} className="min-h-0 min-w-0">
             <ResizablePanel
                 defaultSize={isMobile ? 35 : 30}
-                minSize={isMobile ? 15 : 30}
-                maxSize={isMobile ? 60 : undefined}
-                className="min-h-0 overflow-auto bg-sidebar"
+                minSize={isMobile ? 15 : 20}
+                maxSize={isMobile ? 60 : 45}
+                className="min-h-0 min-w-0 overflow-hidden bg-sidebar/50"
             >
                 <TreeView
                     data={treeData}
@@ -138,18 +139,18 @@ export const FileExplorer = ({ files }: FileExplorerProps) => {
                 />
 
             </ResizablePanel>
-            <ResizableHandle className="hover:bg-primary transition-colors" />
-            <ResizablePanel defaultSize={isMobile ? 65 : 70} minSize={isMobile ? 30 : 50} >
+            <ResizableHandle aria-label="Resize file list and source" className="bg-border/50 hover:bg-border" />
+            <ResizablePanel defaultSize={isMobile ? 65 : 70} minSize={isMobile ? 30 : 50} className="min-h-0 min-w-0 overflow-hidden">
                 {
                     selectedFiles && Object.hasOwn(files, selectedFiles) ? (
                         <div className="flex h-full min-h-0 min-w-0 flex-col">
-                            <div className="flex h-12 shrink-0 items-center justify-between gap-x-2 border-b bg-sidebar px-4">
+                            <div className="flex h-12 shrink-0 items-center justify-between gap-x-2 border-b bg-background px-4">
                                 <FileBreadcrumb filePath={selectedFiles} />
-                                <Hint text="Copied to clipboard" side="bottom">
+                                <Hint text={copied ? "File copied" : "Copy file"} side="bottom">
                                     <Button
-                                        variant="outline"
+                                        variant="ghost"
                                         size="icon"
-                                        className="ml-auto size-8 shrink-0"
+                                        className="ml-auto size-11 shrink-0 md:size-8"
                                         aria-label={copied ? "File copied" : "Copy file"}
                                         onClick={handleCopy}
                                         disabled={copied}
@@ -159,7 +160,7 @@ export const FileExplorer = ({ files }: FileExplorerProps) => {
                                     </Button>
                                 </Hint>
                             </div>
-                            <div className="flex min-h-0 flex-1 overflow-auto">
+                            <div className="workspace-scroll min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" role="region" tabIndex={0} aria-label="Source code">
                                 <CodeView
                                     code={files[selectedFiles]}
                                     lang={getLanguageFromFileExplorer(selectedFiles)}

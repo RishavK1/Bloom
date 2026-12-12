@@ -47,7 +47,7 @@ export const ProjectHeader = ({ projectId }: Props) => {
                     <Button variant="ghost"
                         size="sm"
                         className="h-11 max-w-full gap-2 px-1 text-left md:h-8">
-                        <Image src="/logo.svg" alt="logo" width={18} height={18} className="shrink-0" />
+                        <Image src="/logo.svg" alt="" width={18} height={18} className="shrink-0" />
                         <span className="text-sm font-medium truncate">{project.name}</span>
                         <ChevronDownIcon className="shrink-0" />
                     </Button>
