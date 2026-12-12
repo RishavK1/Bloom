@@ -397,6 +397,25 @@ Use any PostgreSQL provider:
 
 ## 🧪 Development Workflow
 
+### Quality checks and deployment
+
+GitHub Actions CI is not used for this repository. Vercel's GitHub integration
+continues to build and deploy previews and production without a GitHub Actions
+runner. No paid CI plan is required for this setup.
+
+Run quality checks locally before merging:
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+
+Database integration tests require `DATABASE_URL_TEST` pointing to an isolated
+test database. Never point tests at the production database. A successful Vercel
+deployment confirms its build, not that the full local test suite ran.
+
 ### Local Development
 ```bash
 npm run dev          # Start Next.js dev server
