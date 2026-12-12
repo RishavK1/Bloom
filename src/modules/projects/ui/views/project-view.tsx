@@ -33,7 +33,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                     </Suspense>
                 </ErrorBoundary>
             }
-            preview={activeFragment ? <FragmentWeb key={activeFragment.id} data={activeFragment} /> : <EmptyCanvas />}
+            preview={activeFragment ? <FragmentWeb key={activeFragment.id} data={activeFragment} projectId={projectId} /> : <EmptyCanvas />}
             code={activeFragment ? <>
                 <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4">
                     <span className="min-w-0 truncate text-sm font-medium" title={activeFragment.title}>Source code</span>

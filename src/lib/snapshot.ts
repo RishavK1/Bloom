@@ -46,6 +46,10 @@ const EXCLUDED_DIRECTORIES = [
 const EXCLUDED_SEGMENTS = new Set<string>(EXCLUDED_DIRECTORIES);
 
 const EXCLUDED_BASENAMES = new Set([
+  "AGENTS.md",
+  "agents.md",
+  "CLAUDE.md",
+  "claude.md",
   ".DS_Store",
   ".bash_logout",
   ".bashrc",

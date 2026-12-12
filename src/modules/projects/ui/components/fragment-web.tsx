@@ -16,7 +16,8 @@ import { useTRPC } from "@/trpc/client";
 import { cn } from "@/lib/utils";
 
 interface Props {
-    data: Fragment;
+    data: Pick<Fragment,"id"|"sandboxUrl">;
+    projectId?: string;
 }
 
 type Viewport = "desktop" | "tablet" | "mobile";
@@ -29,7 +30,7 @@ const VIEWPORTS: { id: Viewport; label: string; icon: typeof MonitorIcon; width:
     { id: "mobile", label: "Mobile", icon: SmartphoneIcon, width: 390 },
 ];
 
-export const FragmentWeb = ({ data }: Props) => {
+export const FragmentWeb = ({ data, projectId }: Props) => {
     const trpc = useTRPC();
     const [copied, setCopied] = useState(false);
     const [fragmentKey, setFragmentKey] = useState(0);
@@ -39,6 +40,8 @@ export const FragmentWeb = ({ data }: Props) => {
     const [attempt, setAttempt] = useState(0);
     const [resolvedFragmentId, setResolvedFragmentId] = useState<string | null>(null);
     const [expiresAt, setExpiresAt] = useState<number | null>(null);
+    const stablePath=projectId ? `/preview/${encodeURIComponent(projectId)}` : null;
+    const linkUrl=stablePath ? `${typeof window !== "undefined" ? window.location.origin : ""}${stablePath}` : previewUrl;
 
     const ensurePreview = useMutation(
         trpc.fragments.ensurePreview.mutationOptions()
@@ -92,12 +95,12 @@ export const FragmentWeb = ({ data }: Props) => {
         setAttempt((prev) => prev + 1);
     };
 
-    const handleCopy = () => {
-        navigator.clipboard.writeText(previewUrl ?? "");
-        setCopied(true);
-        setTimeout(() => {
-            setCopied(false);
-        }, 2000);
+    const handleCopy = async () => {
+        try {
+            await navigator.clipboard.writeText(linkUrl ?? "");
+            setCopied(true);
+            setTimeout(() => { setCopied(false); }, 2000);
+        } catch { setCopied(false); }
     };
 
     const activeViewport = VIEWPORTS.find((v) => v.id === viewport) ?? VIEWPORTS[0];
@@ -123,11 +126,12 @@ export const FragmentWeb = ({ data }: Props) => {
                     size="sm"
                     variant="outline"
                     onClick={handleCopy}
+                    title={stablePath ? "Copy the project’s latest preview link. Older versions remain selectable in the editor." : "Copy preview link"}
                     disabled={!previewUrl || copied || isWaking || isUnavailable}
                     className="flex-1 min-h-11 md:min-h-8 min-w-24 justify-start text-start font-normal"
                 >
                     <span className="truncate">
-                        {copied ? "Copied!" : (previewUrl ?? "Preview unavailable")}
+                        {copied ? "Copied!" : (linkUrl ?? "Preview unavailable")}
                     </span>
                 </Button>
                 <div className="flex items-center gap-x-0.5 border rounded-md p-0.5">
@@ -147,7 +151,7 @@ export const FragmentWeb = ({ data }: Props) => {
                         </Hint>
                     ))}
                 </div>
-                <Hint text="Open in new tab" side="bottom" align="start">
+                <Hint text={stablePath ? "Open latest preview in new tab" : "Open in new tab"} side="bottom" align="start">
                     <Button
                         size="sm"
                         disabled={!previewUrl || isWaking || isUnavailable}
@@ -156,7 +160,7 @@ export const FragmentWeb = ({ data }: Props) => {
                         className="min-h-11 min-w-11 md:min-h-8 md:min-w-0"
                         onClick={() => {
                             if (!previewUrl) return;
-                            window.open(previewUrl, "_blank", "noopener,noreferrer");
+                            window.open(linkUrl ?? previewUrl, "_blank", "noopener,noreferrer");
                         }}
                     >
                         <ExternalLinkIcon />

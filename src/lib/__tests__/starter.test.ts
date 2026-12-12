@@ -25,6 +25,16 @@ describe("platform-managed starter", () => {
       file,data:Buffer.from(text).toString("base64"),
     }))}).lockHash).toBe(STARTER_LOCK_HASH);
   });
+  it("allows only the sandbox's exact external dev hostname, without broad origin bypasses", async () => {
+    const sandbox=await createFakeSandboxPort().create("template");
+    const run=vi.spyOn(sandbox,"run").mockResolvedValue({exitCode:0,stdout:"",stderr:""});
+    const {startStarterPreview}=await import("../starter");
+    await startStarterPreview(sandbox);
+    expect(starterFiles()["next.config.ts"]).toContain("allowedDevOrigins");
+    expect(starterFiles()["next.config.ts"]).toContain("BLOOM_PREVIEW_HOST");
+    expect(run).toHaveBeenCalledWith(expect.stringContaining(new URL(sandbox.getUrl(3000)).hostname));
+    expect(starterFiles()["next.config.ts"]).not.toContain("*.e2b");
+  });
   it("replaces legacy dependency/build files without changing application code", async () => {
     const sandbox = await createFakeSandboxPort().create("template");
     await sandbox.writeFiles({"app/page.tsx":"user source","next.config.js":"legacy config"});

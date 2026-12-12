@@ -35,6 +35,20 @@ describe("FragmentWeb lifecycle", () => {
     expect(screen.getByTitle("Website preview")).toHaveAttribute("src", "https://awake.example.test");
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
   });
+  it("opens and copies a stable project preview page, never the disposable sandbox address", async () => {
+    mocks.mutateAsync.mockResolvedValue(running("https://temporary.example.test"));
+    const open=vi.spyOn(window,"open").mockImplementation(()=>null);
+    const writeText=vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText}});
+    render(<FragmentWeb data={fragment()} projectId="project-stable" />);
+    await screen.findByTitle("Website preview");
+    fireEvent.click(screen.getByRole("button",{name:"Open preview in new tab"}));
+    expect(open).toHaveBeenCalledWith(`${window.location.origin}/preview/project-stable`,"_blank","noopener,noreferrer");
+    fireEvent.click(screen.getByRole("button",{name:/\/preview\/project-stable/}));
+    await waitFor(()=>expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/preview/project-stable`));
+    expect(screen.getByTitle("Website preview")).toHaveAttribute("src","https://temporary.example.test");
+    open.mockRestore();
+  });
 
   it("ignores a late response for a previously selected fragment", async () => {
     let resolveFirst!: (value: unknown) => void;

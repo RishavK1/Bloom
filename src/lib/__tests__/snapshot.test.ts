@@ -21,6 +21,7 @@ describe("shouldExcludeSnapshotPath", () => {
     expect(shouldExcludeSnapshotPath("nextjs-app/app/page.tsx")).toBe(true);
     expect(shouldExcludeSnapshotPath(".wh.nextjs-app")).toBe(true);
     expect(shouldExcludeSnapshotPath(".bashrc")).toBe(true);
+    expect(shouldExcludeSnapshotPath("AGENTS.md")).toBe(true);
   });
 
   it("keeps normal source files", () => {

@@ -14,7 +14,7 @@ export default clerkMiddleware(async (auth, req) => {
   if (!isPublicRoute(req)) {
     await auth.protect()
   }
-  if (req.nextUrl.pathname.startsWith("/share/")) {
+  if (req.nextUrl.pathname.startsWith("/share/") || req.nextUrl.pathname.startsWith("/preview/")) {
     const response = NextResponse.next();
     response.headers.set("Referrer-Policy", "no-referrer");
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
