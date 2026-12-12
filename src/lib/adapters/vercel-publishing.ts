@@ -2,6 +2,7 @@ import { z } from "zod";
 import { validatePublishBundle } from "@/lib/publish-bundle";
 import type { HostingDeployment, PublishingPort } from "@/lib/ports/publishing";
 import { HostingError } from "@/lib/ports/publishing";
+import { REVIEWED_STARTER_LOCK_HASH, STARTER_OUTPUT_DIRECTORY } from "@/lib/starter-approval";
 
 const INSTALL_COMMAND = "npm ci --ignore-scripts --no-audit --no-fund";
 const BUILD_COMMAND = "node node_modules/next/dist/bin/next build";
@@ -134,6 +135,7 @@ export function createVercelPublishingPort(config: {
         autoExposeSystemEnvs: false, oidcTokenConfig: { enabled: false },
         ssoProtection: null, passwordProtection: null, nodeVersion: "22.x",
         installCommand: INSTALL_COMMAND, buildCommand: BUILD_COMMAND,
+        outputDirectory: null,
         enablePreviewFeedback: false, enableProductionFeedback: false,
       });
     },
@@ -168,7 +170,10 @@ export function createVercelPublishingPort(config: {
       };
       const response = await request("/v13/deployments", "POST", {
         name, project: id, target: "production", meta: { bloomRunId: runId, bloomContentHash: bundle.hash },
-        projectSettings: { framework: "nextjs", nodeVersion: "22.x", installCommand: INSTALL_COMMAND, buildCommand: BUILD_COMMAND },
+        projectSettings: {
+          framework: "nextjs", nodeVersion: "22.x", installCommand: INSTALL_COMMAND, buildCommand: BUILD_COMMAND,
+          outputDirectory: bundle.lockHash === REVIEWED_STARTER_LOCK_HASH ? STARTER_OUTPUT_DIRECTORY : null,
+        },
         files: [...bundle.files.map(file => ({ ...file, encoding: "base64" })), marker],
       });
       return deployment(response, id, runId);

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createVercelPublishingPort } from "../adapters/vercel-publishing";
+import { starterFiles } from "../starter";
+import { preparePublishBundle } from "../publish-bundle";
 
 const name = "bloom-site-123456781234123412341234567890ab-0";
 const project = { id: "prj_generated", name, accountId: "team_sites", autoExposeSystemEnvs: false, oidcTokenConfig: { enabled: false } };
@@ -13,6 +15,20 @@ function setup(responses: Array<{ body?: unknown; status?: number }>) {
   return { port, fetcher };
 }
 describe("isolated Vercel adapter", () => {
+  it("tells Vercel the managed starter's actual Next.js output directory", async () => {
+    const files: Record<string,string>={...starterFiles(),"app/page.tsx":"export default function Page(){return null}"};
+    const source=Object.fromEntries(Object.entries(files).filter(([path])=>path!=="package-lock.json"));
+    const bundle=preparePublishBundle({source,snapshotComplete:true,entries:Object.entries(files).map(([file,text])=>({file,data:Buffer.from(text).toString("base64")}))});
+    const runId="12345678-1234-1234-1234-1234567890ab";
+    const {port,fetcher}=setup([
+      {body:project},{body:{envs:[]}},{body:{data:[]}},
+      {body:{id:"dpl_site",projectId:project.id,readyState:"BUILDING",url:"site.vercel.app",meta:{bloomRunId:runId},alias:[]}},
+    ]);
+    await port.deploy(project.id,name,runId,bundle);
+    const body=JSON.parse(fetcher.mock.calls[3][1].body);
+    expect(body.projectSettings.outputDirectory).toBe("dist");
+    expect(files["next.config.ts"]).toContain('distDir: "dist"');
+  });
   it("creates a separate project with no git connection or application secrets", async () => {
     const { port, fetcher } = setup([{ body: project }]);
     expect(await port.createProject(name)).toEqual({ id: "prj_generated", name });
