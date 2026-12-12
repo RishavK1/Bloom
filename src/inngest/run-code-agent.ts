@@ -290,8 +290,8 @@ Return only valid JSON matching this shape:
 Rules:
 - All file paths must be relative.
 - Must include app/page.tsx.
-- Use only TypeScript/TSX files.
-- Use Tailwind CSS classes only.
+- Use TypeScript/TSX; app/globals.css may define shared theme tokens.
+- Use installed Tailwind CSS tooling and shared project tokens, without new CSS frameworks or plugins.
 - Do not use package installation or external image URLs.
 - Keep the app small but polished and functional.
 - If using React hooks or event handlers, app/page.tsx must start with 'use client' on the first line.
