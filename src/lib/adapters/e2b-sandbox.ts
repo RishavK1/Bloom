@@ -1,5 +1,6 @@
-import { FileType, NotFoundError, Sandbox } from "e2b";
+import { CommandExitError, FileType, NotFoundError, Sandbox } from "e2b";
 import { SandboxNotFoundError } from "@/lib/ports/sandbox";
+import { PREPARE_SANDBOX_RUNTIME, SANDBOX_RUNTIME_PATH } from "@/lib/sandbox-runtime";
 
 import type {
   SandboxCommandResult,
@@ -13,10 +14,27 @@ import type {
 const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000;
 
 class E2BSandboxHandle implements SandboxHandle {
+  private workspacePrepared = false;
   constructor(private readonly sandbox: Sandbox) {}
 
   get id() {
     return this.sandbox.sandboxId;
+  }
+
+  async prepareManagedWorkspace() {
+    if (this.workspacePrepared) return;
+    // The legacy image starts Next as root. Stop only those template preview
+    // processes and fix ownership inside this isolated sandbox. No generated
+    // code or npm installer is ever executed with elevated privileges.
+    await this.sandbox.commands.run(
+      "(pkill -f '[n]ext dev' || true); (pkill -f '[n]ext-server' || true); chown -hR -P user:user /home/user",
+      {user:"root",timeoutMs:30000},
+    );
+    await this.sandbox.commands.run(
+      `node -e '${PREPARE_SANDBOX_RUNTIME.replace(/'/g,"'\\''")}'`,
+      {user:"user",timeoutMs:90000},
+    );
+    this.workspacePrepared = true;
   }
 
   getUrl(port: number) {
@@ -69,16 +87,22 @@ class E2BSandboxHandle implements SandboxHandle {
     command: string,
     options: SandboxRunOptions = {},
   ): Promise<SandboxCommandResult> {
-    const result = await this.sandbox.commands.run(command, {
-      onStdout: options.onStdout,
-      onStderr: options.onStderr,
-    });
-
-    return {
-      stdout: result.stdout,
-      stderr: result.stderr,
-      exitCode: result.exitCode,
-    };
+    try {
+      // E2B invokes a login shell, whose profile resets PATH after envs are
+      // applied. Export it inside the command so Node LTS is actually used.
+      const result = await this.sandbox.commands.run(`export PATH='${SANDBOX_RUNTIME_PATH}'; ${command}`, {
+        timeoutMs: options.timeoutMs,
+        envs: {PATH:SANDBOX_RUNTIME_PATH,NEXT_TELEMETRY_DISABLED:"1",NPM_CONFIG_CACHE:"/tmp/bloom-npm-cache",NPM_CONFIG_IGNORE_SCRIPTS:"true"},
+        onStdout: options.onStdout,
+        onStderr: options.onStderr,
+      });
+      return { stdout:result.stdout, stderr:result.stderr, exitCode:result.exitCode };
+    } catch(error) {
+      if (error instanceof CommandExitError) {
+        return {stdout:error.stdout,stderr:error.stderr,exitCode:error.exitCode};
+      }
+      throw error;
+    }
   }
 
   isRunning() {

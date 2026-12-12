@@ -57,4 +57,20 @@ describe("immutable publishing bundle", () => {
     changedEntries[0].data = Buffer.from(source["package.json"]).toString("base64");
     expect(() => preparePublishBundle({ ...input(), source, entries: changedEntries })).toThrow("match");
   });
+  it("accepts bundled bytes only when an independently pinned parent explicitly covers them", () => {
+    const parent = {
+      ...lock.packages["node_modules/next"],bundleDependencies:["child"],
+    };
+    const bundled = {version:"1.0.0",inBundle:true};
+    const make = (covered:boolean) => {
+      const value = input();
+      value.entries[value.entries.length-1].data = Buffer.from(JSON.stringify({
+        ...lock,packages:{...lock.packages,"node_modules/next":covered?parent:lock.packages["node_modules/next"],
+          "node_modules/next/node_modules/child":bundled},
+      })).toString("base64");
+      return value;
+    };
+    expect(() => preparePublishBundle(make(true))).not.toThrow();
+    expect(() => preparePublishBundle(make(false))).toThrow("pinned parent");
+  });
 });

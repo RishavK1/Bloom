@@ -35,6 +35,8 @@ import {
 import { captureSnapshot } from "../lib/snapshot";
 import { FRAGMENT_TITLE_PROMPT, PROMPT, RESPONSE_PROMPT } from "../prompt";
 import { lastAssistantTextMessageContent } from "./utils";
+import { assertBuilderPath, BUILDER_INSTRUCTIONS } from "../lib/builder-policy";
+import { installStarter, startStarterPreview } from "../lib/starter";
 
 interface AgentState {
   summary: string;
@@ -272,7 +274,8 @@ async function generateFilesWithoutTools({
     .map((message) => `${message.role}: ${message.content}`)
     .join("\n");
 
-  const prompt = `You are generating files for a Next.js 15 app router project.
+  const prompt = `You are generating files for the platform-managed Next.js App Router project.
+${BUILDER_INSTRUCTIONS}
 
 Return only valid JSON matching this shape:
 {
@@ -330,8 +333,12 @@ ${value}`;
       console.log(`[generateFilesWithoutTools] served by ${attempt.label}`);
 
       const fileMap: Record<string, string> = {};
-      for (const file of parsed.files) {
-        const path = normalizeProjectPath(file.path);
+      const paths = parsed.files.map(file => {
+        assertBuilderPath(file.path);
+        return normalizeProjectPath(file.path);
+      });
+      for (const [index, file] of parsed.files.entries()) {
+        const path = paths[index];
         const sanitizedContent = sanitizeGeneratedFile(path, file.content);
         await sandbox.writeFiles({ [path]: sanitizedContent });
         fileMap[path] = sanitizedContent;
@@ -406,30 +413,6 @@ async function runCodeGenerationAttempt({
     model,
     tools: [
       createTool({
-        name: "terminal",
-        description: "Use the terminal to run commands",
-        parameters: z.object({
-          command: z.string(),
-        }),
-        handler: async ({ command }) => {
-          const buffers = { stderr: "", stdout: "" };
-          try {
-            const result = await sandbox.run(command, {
-              onStderr: (data: string) => {
-                buffers.stderr += data;
-              },
-              onStdout: (data: string) => {
-                buffers.stdout += data;
-              },
-            });
-
-            return result.stdout;
-          } catch (error) {
-            return `Failed to run command: ${String(error)}\nstdout: ${buffers.stdout}\nstderr: ${buffers.stderr}`;
-          }
-        },
-      }),
-      createTool({
         name: "CreateOrUpdateFiles",
         description: "Create or update files in the sandbox",
         parameters: z.object({
@@ -448,6 +431,7 @@ async function runCodeGenerationAttempt({
           const updateFiles = network.state.data.files || {};
           const filesToWrite: Record<string, string> = {};
 
+          for (const file of files) assertBuilderPath(file.path);
           for (const file of files) {
             const path = normalizeProjectPath(file.path);
             filesToWrite[path] = file.content;
@@ -468,6 +452,7 @@ async function runCodeGenerationAttempt({
           const contents = [];
 
           for (const file of files) {
+            assertBuilderPath(file);
             const content = await sandbox.readFile(file);
             contents.push({ content, path: file });
           }
@@ -562,6 +547,7 @@ export async function runCodeAgentWorkflow(
     timeoutMs: SANDBOX_TIMEOUT_MS,
   });
   try {
+    await sandbox.prepareManagedWorkspace();
     if (input.runId) {
       await createRunsRepository(prisma).attachSandbox(input.runId, sandbox.id);
     }
@@ -603,6 +589,10 @@ async function generateInSandbox(
   }
 
   const baseFiles = await restoreFragment(sandbox, baseFragment);
+  // Deliberately creates a new version on legacy projects: never mutate the
+  // selected stored snapshot or silently change its published deployment.
+  await installStarter(sandbox);
+  await startStarterPreview(sandbox);
 
   logger.info("sandbox prepared", {
     sandboxId: sandbox.id,
@@ -712,6 +702,11 @@ async function generateInSandbox(
     }
   }
 
+  const checked = await sandbox.run(
+    "cd /home/user && node node_modules/typescript/bin/tsc --noEmit",
+    {timeoutMs:90000},
+  );
+  if (checked.exitCode !== 0) throw new Error("The generated website did not pass typechecking. Please retry with a more specific request.");
   const captured = await captureResultFiles(sandbox, generated.files, logger);
 
   logger.info("generation finished", {

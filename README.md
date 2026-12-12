@@ -332,21 +332,46 @@ Every generated fragment includes one-click actions:
 ### Website publishing (optional)
 
 Publishing deploys a selected version as its own Vercel project. It stays
-disabled unless every server-side variable below is set:
+disabled unless the hosting enable flag, token, team and control-project variables are set:
 
 ```bash
 BLOOM_PUBLISHING_ENABLED=1
 BLOOM_VERCEL_PUBLISH_TOKEN=your-scoped-team-token
 BLOOM_VERCEL_TEAM_ID=team_...
 BLOOM_VERCEL_CONTROL_PROJECT_ID=prj_...   # Bloom's own project, never a generated site
+# Optional: additional operator-reviewed dependency sets
 BLOOM_PUBLISH_APPROVED_LOCKS=<sha256>,<sha256>
 ```
 
 Bloom uses one hosting account for generated websites; visitors never connect
 their own Vercel account. Each site gets an isolated project with no Git
-connection and no Bloom environment variables. A lockfile hash must be approved
-in `BLOOM_PUBLISH_APPROVED_LOCKS` before its dependencies are installed, and
-unpublishing deletes the hosting project so old deployment URLs stop resolving.
+connection and no Bloom environment variables. The exact standard starter lock
+is approved in `src/lib/starter-approval.ts`; other dependency sets require an
+operator review before adding their hashes to `BLOOM_PUBLISH_APPROVED_LOCKS`.
+Registry provenance and integrity alone are not security approval.
+
+New generations and edits use Bloom's pinned starter. The AI can change
+application source, but cannot run shell commands, install packages, edit
+dependency/hosting configuration, or access credentials. The legacy sandbox's
+root-owned preview is stopped by a fixed provider-owned provisioning operation;
+the replacement preview, npm install and typecheck run as the sandbox's
+unprivileged user with a digest-pinned Node.js LTS binary. No host privileges or
+remote installers are used. The old `sandbox-templates/nextjs/e2b.Dockerfile`
+is historical, not the dependency source of truth; do not rebuild its unreviewed
+`npx` scaffolding recipe.
+
+Before starter installation and every publish, a bounded npm advisory lookup
+sends only package names and versions. Findings or an unavailable check block
+execution/publication; this is not a malware scan or a guarantee of safety.
+Installs use the lockfile and disable lifecycle scripts. Source must pass
+typechecking before a generated version is saved.
+
+For an old site's dependency warning, make a new edit in the builder to create
+a version on the reviewed runtime, then publish that version. Old snapshots and
+the currently live site are not silently rewritten. Publication packages an
+immutable snapshot, and reports a live URL only after provider, alias and public
+marker verification. Later edits stay private until republishing. Unpublishing
+deletes the hosting project so old deployment URLs stop resolving.
 
 ### Database Setup
 

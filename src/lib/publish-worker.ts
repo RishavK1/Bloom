@@ -5,16 +5,20 @@ import { providerProjectName } from "@/lib/publish-policy";
 import { createPublishingService } from "@/lib/publishing";
 import type { PublishingPort } from "@/lib/ports/publishing";
 import { HostingError } from "@/lib/ports/publishing";
+import { auditDependencies, DependencyAuditError } from "./dependency-audit";
+import { REVIEWED_STARTER_LOCK_HASH } from "./starter-approval";
+import { isStarterManifest } from "./starter";
 
 type WorkerDeps = {
   db: PrismaClient;
   provider: PublishingPort;
   approvedLocks: ReadonlySet<string>;
   capture: (fragmentId: string) => Promise<PublishBundle>;
+  audit?: typeof auditDependencies;
 };
 
 /** Durable state precedes every uncertain remote mutation; no provider call holds a DB lock. */
-export function createPublishWorker({ db, provider, approvedLocks, capture }: WorkerDeps) {
+export function createPublishWorker({ db, provider, approvedLocks, capture, audit = auditDependencies }: WorkerDeps) {
   const service = createPublishingService(db);
   return {
     async start(runId: string) {
@@ -39,12 +43,17 @@ export function createPublishWorker({ db, provider, approvedLocks, capture }: Wo
           data: { bundle, contentHash: bundle.hash, lockHash: bundle.lockHash },
         });
         if (!captured.count) return;
-        if (!approvedLocks.has(bundle.lockHash)) {
+        const manifest = bundle.files.find(file => file.file === "package.json")!;
+        const standardManifestMatches = bundle.lockHash !== REVIEWED_STARTER_LOCK_HASH ||
+          isStarterManifest(Buffer.from(manifest.data,"base64").toString("utf8"));
+        if (!approvedLocks.has(bundle.lockHash) || !standardManifestMatches) {
           await db.publishRun.updateMany({
             where: { id: run.id, status: "PREPARING" }, data: { status: "REVIEW_REQUIRED", errorCode: "REVIEW_REQUIRED", finishedAt: new Date() },
           });
           return;
         }
+        const lock = bundle.files.find(file => file.file === "package-lock.json")!;
+        await audit(JSON.parse(Buffer.from(lock.data,"base64").toString("utf8")));
         const submitting = await db.publishRun.updateMany({
           where: { id: run.id, status: "PREPARING" }, data: { status: "SUBMITTING" },
         });
@@ -66,7 +75,7 @@ export function createPublishWorker({ db, provider, approvedLocks, capture }: Wo
       } catch (error) {
         const known = error instanceof HostingError;
         await service.fail(
-          runId, known ? error.code : remoteWriteStarted ? "PROVIDER_UNCERTAIN" : "CAPTURE_FAILED",
+          runId, error instanceof DependencyAuditError ? error.code : known ? error.code : remoteWriteStarted ? "PROVIDER_UNCERTAIN" : "CAPTURE_FAILED",
           known ? error.uncertain : remoteWriteStarted,
         );
       }

@@ -26,6 +26,9 @@ const EXCLUDED_DIRECTORIES = [
   ".git",
   ".turbo",
   ".cache",
+  ".npm",
+  ".yarn",
+  ".pnpm-store",
   ".vercel",
   ".vscode",
   ".idea",
@@ -54,6 +57,7 @@ const EXCLUDED_BASENAMES = new Set([
 ]);
 
 const EXCLUDED_EXTENSIONS = new Set([
+  ".tsbuildinfo",
   ".png",
   ".jpg",
   ".jpeg",

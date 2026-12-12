@@ -82,6 +82,17 @@ function inspectLock(files: PublishFile[]): string {
   }
   for (const [path, entry] of Object.entries(lock.packages)) {
     if (!path) continue;
+    if (entry.inBundle === true && !entry.resolved && !entry.integrity && !entry.link) {
+      // npm bundles these bytes inside the parent artifact. They are covered
+      // by that parent's pinned digest, not a separate download.
+      const boundary = path.lastIndexOf("/node_modules/");
+      const parent = boundary > 0 ? lock.packages[path.slice(0, boundary)] : null;
+      const name = boundary > 0 ? path.slice(boundary + "/node_modules/".length) : "";
+      if (parent && typeof parent.resolved === "string" && typeof parent.integrity === "string" &&
+        Array.isArray(parent.bundleDependencies) && parent.bundleDependencies.includes(name) &&
+        typeof entry.version === "string" && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(entry.version)) continue;
+      throw new Error("Bundled dependencies must be covered by a pinned parent artifact.");
+    }
     if (entry.link || typeof entry.resolved !== "string" || typeof entry.integrity !== "string") {
       throw new Error("Every dependency must have a pinned registry artifact and integrity digest.");
     }

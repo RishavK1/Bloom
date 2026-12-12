@@ -5,6 +5,8 @@ import { createPublishingService } from "../publishing";
 import { createPublishWorker } from "../publish-worker";
 import { preparePublishBundle } from "../publish-bundle";
 import { HostingError, type HostingDeployment, type PublishingPort } from "../ports/publishing";
+import { DependencyAuditError } from "../dependency-audit";
+import { starterFiles } from "../starter";
 
 const url = process.env.DATABASE_URL_TEST;
 describe.skipIf(!url)("publishing ledger", () => {
@@ -63,11 +65,11 @@ describe.skipIf(!url)("publishing ledger", () => {
     await submit();
     expect(await db.usage.count({ where: { key: { contains: userId } } })).toBe(0);
   });
-  function worker(approved = true) {
+  function worker(approved = true, suppliedBundle?: ReturnType<typeof preparePublishBundle>) {
     const source = { "package.json": JSON.stringify({ dependencies: {} }), "app/page.tsx": "page" };
     const entries = Object.entries({ ...source, "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "": { dependencies: {} } } }) })
       .map(([file, content]) => ({ file, data: Buffer.from(content).toString("base64") }));
-    const bundle = preparePublishBundle({ source, snapshotComplete: true, entries });
+    const bundle = suppliedBundle ?? preparePublishBundle({ source, snapshotComplete: true, entries });
     const deployment: HostingDeployment = {
       id: "dpl_generated", projectId: "prj_generated", runId: "overridden", status: "ready",
       url: "https://version.vercel.app", aliases: ["https://stable.vercel.app"],
@@ -83,7 +85,8 @@ describe.skipIf(!url)("publishing ledger", () => {
     } satisfies PublishingPort;
     const capture = vi.fn(async () => bundle);
     const approvedLocks = new Set(approved ? [bundle.lockHash] : []);
-    return { provider, bundle, capture, approvedLocks, process: createPublishWorker({ db, provider, capture, approvedLocks }) };
+    const audit = vi.fn(async () => undefined);
+    return { provider, bundle, capture, approvedLocks, audit, process: createPublishWorker({ db, provider, capture, approvedLocks, audit }) };
   }
   it("captures an immutable bundle but runs no dependencies before review", async () => {
     const run = await submit();
@@ -96,6 +99,28 @@ describe.skipIf(!url)("publishing ledger", () => {
     await w.process.start(retry.id);
     expect(w.capture).toHaveBeenCalledOnce();
     expect(w.provider.deploy).toHaveBeenCalledOnce();
+  });
+  it.each(["DEPENDENCIES_VULNERABLE","DEPENDENCY_CHECK_UNAVAILABLE"] as const)("makes no provider writes when the advisory check blocks: %s", async code => {
+    const run = await submit();
+    const w = worker();
+    w.audit.mockRejectedValueOnce(new DependencyAuditError(code));
+    await w.process.start(run.id);
+    expect((await service.status(projectId,userId))?.latest).toMatchObject({status:"FAILED",errorCode:code});
+    expect(w.provider.createProject).not.toHaveBeenCalled();
+    expect(w.provider.deploy).not.toHaveBeenCalled();
+  });
+  it("does not extend standard-starter approval to an altered root manifest", async () => {
+    const files: Record<string,string> = {...starterFiles(),"app/page.tsx":"page"};
+    const manifest=JSON.parse(files["package.json"]);
+    manifest.scripts.postinstall="unreviewed";
+    files["package.json"]=JSON.stringify(manifest);
+    const source=Object.fromEntries(Object.entries(files).filter(([path])=>path!=="package-lock.json"));
+    const bundle=preparePublishBundle({source,snapshotComplete:true,entries:Object.entries(files).map(([file,text])=>({file,data:Buffer.from(text).toString("base64")}))});
+    const w=worker(true,bundle);
+    const run=await submit();
+    await w.process.start(run.id);
+    expect((await service.status(projectId,userId))?.latest?.status).toBe("REVIEW_REQUIRED");
+    expect(w.provider.deploy).not.toHaveBeenCalled();
   });
   it("submits once and reports Published only after provider, alias and public-content verification", async () => {
     const run = await submit();

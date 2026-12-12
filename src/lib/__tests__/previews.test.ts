@@ -12,6 +12,8 @@ import {
 import { previewNeedsWake, previewStatus } from "../preview-status";
 import { createLogger } from "../logger";
 import { createFakeSandboxPort } from "@/test/fakes/sandbox";
+import { starterFiles } from "../starter";
+vi.mock("../dependency-audit", () => ({auditDependencies:vi.fn(async () => undefined)}));
 
 const NOW = new Date("2026-12-11T12:00:00.000Z");
 
@@ -63,6 +65,18 @@ describe("previewStatus", () => {
 });
 
 describe("ensurePreview", () => {
+  it("restores reviewed dependencies when a managed-starter preview is rebuilt", async () => {
+    const port=createFakeSandboxPort();
+    const fragment=makeFragment({sandboxId:null,files:{"app/page.tsx":"page","package.json":starterFiles()["package.json"]}});
+    const deps={
+      ...makeDeps({findFirst:vi.fn().mockResolvedValue(fragment),findMany:vi.fn().mockResolvedValue([]),updateMany:vi.fn().mockResolvedValue({count:1})}),
+      sandboxPort:port,
+    };
+    const state=await ensurePreview({fragmentId:fragment.id,userId:"user-1",deps});
+    expect(state?.status).toBe("running");
+    expect(port.filesOf(port.created[0])["/home/user/package-lock.json"]).toBe(starterFiles()["package-lock.json"]);
+    expect(port.filesOf(port.created[0])["/home/user/app/page.tsx"]).toBe("page");
+  });
   it("does not claim a preview is ready when its server responds with errors", async () => {
     const port = createFakeSandboxPort();
     const sandbox = await port.create("template");

@@ -7,6 +7,11 @@ import {
 } from "../run-code-agent";
 import { createLogger } from "@/lib/logger";
 import { createFakeSandboxPort } from "@/test/fakes/sandbox";
+import { installStarter, startStarterPreview } from "@/lib/starter";
+vi.mock("@/lib/starter", () => ({
+  installStarter: vi.fn(async () => undefined),
+  startStarterPreview: vi.fn(async () => undefined),
+}));
 
 function geminiResponse(payload: unknown) {
   return new Response(
@@ -79,7 +84,7 @@ describe("runCodeAgentWorkflow iteration continuity", () => {
   });
 
   it("does not silently pick a newer base when a run persisted no base", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(geminiResponse({
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => geminiResponse({
       summary: "done", response: "done", title: "Page", files: [{ path: "app/page.tsx", content: "page" }],
     })));
     const { db, findFirst } = makeDb(makeBaseFragment({ "unrelated.ts": "newer version" }));
@@ -88,6 +93,41 @@ describe("runCodeAgentWorkflow iteration continuity", () => {
       { sandboxPort: createFakeSandboxPort(), db },
     );
     expect(findFirst).not.toHaveBeenCalled();
+  });
+
+  it("prepares the platform starter and refuses model-generated dependency files", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => geminiResponse({
+      summary:"done",response:"done",title:"Page",
+      files:[{path:"package.json",content:'{"scripts":{"postinstall":"bad"}}'}],
+    })));
+    const { db } = makeDb(null);
+    const port = createFakeSandboxPort();
+    await expect(runCodeAgentWorkflow(
+      {projectId:"project-1",value:"build a page",fragmentId:null},
+      {sandboxPort:port,db},
+    )).rejects.toThrow("application source");
+    expect(installStarter).toHaveBeenCalled();
+    expect(startStarterPreview).toHaveBeenCalled();
+    expect(port.killed).toEqual(port.created);
+    expect(port.filesOf(port.created[0])["/home/user/package.json"]).toBeUndefined();
+  });
+  it("does not commit a successful generated version when the source fails typechecking", async () => {
+    vi.stubGlobal("fetch",vi.fn(async () => geminiResponse({
+      summary:"done",response:"done",title:"Page",files:[{path:"app/page.tsx",content:"broken source"}],
+    })));
+    const {db}=makeDb(null);
+    const port=createFakeSandboxPort();
+    const create=port.create.bind(port);
+    vi.spyOn(port,"create").mockImplementation(async (...args) => {
+      const sandbox=await create(...args);
+      const run=sandbox.run.bind(sandbox);
+      vi.spyOn(sandbox,"run").mockImplementation(async (command,options) =>
+        command.includes("typescript/bin/tsc") ? {exitCode:1,stdout:"private source",stderr:"private source"} : run(command,options));
+      return sandbox;
+    });
+    await expect(runCodeAgentWorkflow({projectId:"project-1",value:"build a page",fragmentId:null},{sandboxPort:port,db}))
+      .rejects.toThrow("typecheck");
+    expect(port.killed).toEqual(port.created);
   });
 
   it("seeds the selected fragment and snapshots the complete source tree", async () => {

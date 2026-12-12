@@ -8,6 +8,7 @@ import { createLogger, type Logger } from "@/lib/logger";
 import type { SandboxHandle, SandboxPort } from "@/lib/ports/sandbox";
 import { checkPreviewHealth } from "@/lib/preview-health";
 import { SandboxNotFoundError } from "@/lib/ports/sandbox";
+import { installStarter, isStarterManifest, startStarterPreview } from "@/lib/starter";
 import {
   previewStatus,
   type PreviewState,
@@ -211,8 +212,13 @@ async function relaunchPreview(
   });
 
   try {
+    await sandbox.prepareManagedWorkspace();
     await cleanupTemplateArtifacts(sandbox, deps.logger);
     await restoreFragment(sandbox, fragment);
+    if (isStarterManifest(files["package.json"])) {
+      await installStarter(sandbox);
+    }
+    await startStarterPreview(sandbox);
     const healthy = await (deps.checkHealth ?? checkPreviewHealth)(sandbox);
 
     const sandboxUrl = sandbox.getUrl(3000);
