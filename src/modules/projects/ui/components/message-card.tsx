@@ -1,9 +1,8 @@
 import { format } from "date-fns"
-import { Card } from "@/components/ui/card";
 import { Fragment, MessageRole, MessageType } from "@prisma/client";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
-import { ChevronRightIcon, Code2Icon, SparklesIcon, BugIcon, PlusCircleIcon, SmartphoneIcon } from "lucide-react";
+import { ChevronRightIcon, Code2Icon, PencilLineIcon, BugIcon, PlusCircleIcon, SmartphoneIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface UserMessageProps {
@@ -11,10 +10,10 @@ interface UserMessageProps {
 }
 const UserMessage = ({ content }: UserMessageProps) => {
     return (
-        <div className="flex justify-end pb-4 pr-2 pl-10">
-            <Card className="rounded-lg bg-muted p-3 shadow-none border-none max-w-[80%] break-words">
+        <div className="flex justify-end pb-6 pl-8">
+            <div className="max-w-full rounded-2xl bg-muted px-4 py-3 text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {content}
-            </Card>
+            </div>
 
         </div>
     )
@@ -28,15 +27,16 @@ interface FragmentCardProps {
 const FragmentCard = ({ fragments, isActiveFragment, onFragmentClick }: FragmentCardProps) => {
     return (
         <button className={cn(
-            "flex item-start text-start gap-2 border rounded-lg bg-muted w-fit p-3 hover:bg-secondary transition-colors",
+            "flex w-full min-w-0 items-center gap-3 rounded-xl border bg-background p-3 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
             isActiveFragment &&
-            "bg-primary text-primary-foreground border-primary hover:bg-primary"
+            "border-primary/60 bg-primary/5"
         )}
+            aria-pressed={isActiveFragment}
             onClick={() => onFragmentClick(fragments)}>
-            <Code2Icon className="size-4 mt-0.5" />
-            <div className="flex flex-col flex-1">
-                <span className="text-sm font-medium line-clamp-1">{fragments.title}</span>
-                <span className="text-sm">Preview</span>
+            <Code2Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="truncate text-sm font-medium" title={fragments.title}>{fragments.title}</span>
+                <span className="text-xs text-muted-foreground">{isActiveFragment ? "Selected version" : "View version"}</span>
             </div>
             <div className="flex items-center justify-center mt-0.5">
                 <ChevronRightIcon className="size-4"/>
@@ -52,38 +52,38 @@ interface QuickActionsProps {
 const QuickActions = ({ fragmentTitle, onAction }: QuickActionsProps) => {
     const actions = [
         {
-            icon: SparklesIcon,
-            label: "Improve Design",
+            icon: PencilLineIcon,
+            label: "Improve design",
             prompt: `Improve the visual design and UI of "${fragmentTitle}". Make it more modern, polished, and visually appealing with better colors, spacing, and typography.`
         },
         {
             icon: BugIcon,
-            label: "Fix Issues",
+            label: "Fix issues",
             prompt: `Review and fix any bugs, errors, or issues in "${fragmentTitle}". Also improve error handling and edge cases.`
         },
         {
             icon: PlusCircleIcon,
-            label: "Add Feature",
+            label: "Add feature",
             prompt: `Add a useful new feature to "${fragmentTitle}". Choose something that would enhance the functionality and user experience.`
         },
         {
             icon: SmartphoneIcon,
-            label: "Make Responsive",
+            label: "Make responsive",
             prompt: `Improve the mobile responsiveness of "${fragmentTitle}". Make sure it looks great and works perfectly on all screen sizes.`
         }
     ];
 
     return (
-        <div className="flex flex-wrap gap-2 mt-2">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Suggested edits">
             {actions.map((action) => (
                 <Button
                     key={action.label}
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     onClick={() => onAction(action.prompt)}
-                    className="h-7 text-xs"
+                    className="h-11 gap-2 rounded-lg px-2 text-xs text-muted-foreground md:h-8"
                 >
-                    <action.icon className="size-3" />
+                    <action.icon className="size-4" />
                     {action.label}
                 </Button>
             ))}
@@ -103,19 +103,19 @@ interface AssistantMessageProps {
 const AssistantMessage = ({ content, fragments, createdAt, isActiveFragment, onFragmentClick, type, onQuickAction }: AssistantMessageProps) => {
     return (
         <div className={cn(
-            "flex flex-col group px-2 pb-4",
-            type === "ERROR" && "text-red-700 dark:text-red-500",
+            "group flex min-w-0 flex-col gap-3 pb-6",
+            type === "ERROR" && "text-destructive",
         )}>
-            <div className="flex items-center gap-2 pl-2 mb-2">
-                <Image src="/logo.svg" alt="logo" width={18} height={18} className="shrink-0" />
+            <div className="flex min-w-0 items-center gap-2">
+                <Image src="/logo.svg" alt="" width={16} height={16} className="shrink-0" />
                 <span className="text-sm font-medium">Bloom</span>
-                <span className="text-xs  text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
-                    {format(createdAt, "HH:mm 'on' MMM dd, yyyy")}
-                </span>
+                <time dateTime={createdAt.toISOString()} className="ml-auto shrink-0 text-xs text-muted-foreground" title={format(createdAt, "MMM dd, yyyy")}>
+                    {format(createdAt, "HH:mm")}
+                </time>
 
             </div>
-            <div className="pl-8.5 flex flex-col gap-y-2">
-                <span>{content}</span>
+            <div className="flex min-w-0 flex-col gap-3">
+                <p className="text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{content}</p>
                 {
                     fragments && type === "RESULT" && (
                         <>
@@ -124,7 +124,7 @@ const AssistantMessage = ({ content, fragments, createdAt, isActiveFragment, onF
                                 isActiveFragment={isActiveFragment}
                                 onFragmentClick={onFragmentClick}
                             />
-                            {onQuickAction && (
+                             {onQuickAction && isActiveFragment && (
                                 <QuickActions
                                     fragmentTitle={fragments.title}
                                     onAction={onQuickAction}

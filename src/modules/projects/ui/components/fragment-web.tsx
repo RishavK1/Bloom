@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 interface Props {
     data: Pick<Fragment,"id"|"sandboxUrl">;
     projectId?: string;
+    standalone?: boolean;
 }
 
 type Viewport = "desktop" | "tablet" | "mobile";
@@ -30,7 +31,7 @@ const VIEWPORTS: { id: Viewport; label: string; icon: typeof MonitorIcon; width:
     { id: "mobile", label: "Mobile", icon: SmartphoneIcon, width: 390 },
 ];
 
-export const FragmentWeb = ({ data, projectId }: Props) => {
+export const FragmentWeb = ({ data, projectId, standalone = false }: Props) => {
     const trpc = useTRPC();
     const [copied, setCopied] = useState(false);
     const [fragmentKey, setFragmentKey] = useState(0);
@@ -108,12 +109,12 @@ export const FragmentWeb = ({ data, projectId }: Props) => {
     const isUnavailable = !isWaking && (wakeState === "unavailable" || wakeState === "expired");
 
     return (
-        <div className="flex flex-col w-full h-full">
-            <div className="p-2 border-b bg-sidebar flex flex-wrap items-center gap-2">
+        <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
+            {!standalone && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background p-2">
                 <Hint text="Refresh" side="bottom" align="start">
                     <Button
                         size="sm"
-                        variant="outline"
+                        variant="ghost"
                         aria-label="Refresh preview"
                         className="min-h-11 min-w-11 md:min-h-8 md:min-w-0"
                         onClick={onRefresh}
@@ -124,23 +125,23 @@ export const FragmentWeb = ({ data, projectId }: Props) => {
                 </Hint>
                 <Button
                     size="sm"
-                    variant="outline"
+                    variant="ghost"
                     onClick={handleCopy}
                     title={stablePath ? "Copy the project’s latest preview link. Older versions remain selectable in the editor." : "Copy preview link"}
                     disabled={!previewUrl || copied || isWaking || isUnavailable}
-                    className="flex-1 min-h-11 md:min-h-8 min-w-24 justify-start text-start font-normal"
+                    className="flex-1 min-h-11 md:min-h-8 min-w-0 justify-start text-start text-xs font-normal text-muted-foreground"
                 >
                     <span className="truncate">
                         {copied ? "Copied!" : (linkUrl ?? "Preview unavailable")}
                     </span>
                 </Button>
-                <div className="flex items-center gap-x-0.5 border rounded-md p-0.5">
+                <div className="flex shrink-0 items-center gap-x-0.5 rounded-lg bg-muted/50 p-0.5">
                     {VIEWPORTS.map((v) => (
                         <Hint key={v.id} text={v.label} side="bottom">
                             <Button
                                 type="button"
                                 size="icon"
-                                variant={viewport === v.id ? "default" : "ghost"}
+                                 variant={viewport === v.id ? "secondary" : "ghost"}
                                 className="size-11 md:size-7"
                                 aria-pressed={viewport === v.id}
                                 onClick={() => setViewport(v.id)}
@@ -155,7 +156,7 @@ export const FragmentWeb = ({ data, projectId }: Props) => {
                     <Button
                         size="sm"
                         disabled={!previewUrl || isWaking || isUnavailable}
-                        variant="outline"
+                        variant="ghost"
                         aria-label="Open preview in new tab"
                         className="min-h-11 min-w-11 md:min-h-8 md:min-w-0"
                         onClick={() => {
@@ -166,14 +167,14 @@ export const FragmentWeb = ({ data, projectId }: Props) => {
                         <ExternalLinkIcon />
                     </Button>
                 </Hint>
-            </div>
-            <div className="flex-1 min-h-0 overflow-auto bg-muted/30 dark:bg-black/20 flex justify-center">
+            </div>}
+            <div className="flex min-h-0 flex-1 justify-center overflow-hidden bg-muted/30">
                 <div
                     className={cn(
-                        "h-full w-full bg-background motion-safe:transition-[width] duration-200",
-                        activeViewport.width && "border-x shadow-sm"
+                        "h-full min-h-0 w-full bg-background",
+                        !standalone && activeViewport.width && "border-x"
                     )}
-                    style={activeViewport.width ? { width: activeViewport.width, maxWidth: "100%" } : undefined}
+                    style={!standalone && activeViewport.width ? { width: activeViewport.width, maxWidth: "100%" } : undefined}
                 >
                     {isWaking && (
                         <div role="status" className="flex h-full w-full flex-col items-center justify-center gap-3 text-foreground">
@@ -189,7 +190,7 @@ export const FragmentWeb = ({ data, projectId }: Props) => {
                                     {wakeState === "expired" ? "Preview session expired" : "Preview could not be opened"}
                                 </p>
                                 <p className="text-sm">
-                                    Try again to resume or rebuild this version. Its saved code is still available in the Code tab.
+                                    {standalone ? "Try again to resume this preview. Your saved work is unchanged." : "Try again to resume or rebuild this version. Its saved code is still available in the Code tab."}
                                 </p>
                             </div>
                             <Button size="sm" variant="outline" className="min-h-11 md:min-h-8" onClick={onRefresh}>
@@ -201,7 +202,7 @@ export const FragmentWeb = ({ data, projectId }: Props) => {
                         <iframe
                             title="Website preview"
                             key={fragmentKey}
-                            className="h-full w-full"
+                            className="block h-full w-full border-0"
                             sandbox="allow-forms allow-scripts allow-same-origin"
                             loading="lazy"
                             onError={() => setWakeState("unavailable")}

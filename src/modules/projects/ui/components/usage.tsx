@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { CrownIcon } from "lucide-react";
 import { formatDuration, intervalToDuration } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@clerk/nextjs";
@@ -34,11 +33,11 @@ export const Usage = ({ points, msBeforeNext }: Props) => {
         }
     }, [msBeforeNext])
     return (
-    <div className="rounded-t-xl bg-background border border-b-0 p-2.5">
+    <div className="border-b border-border/60 pb-2">
         <div className="flex items-center gap-x-2">
             <div>
-                <p className="text-sm">
-                    {points}{hasProAccess? "" : "free"} credits remaining
+                <p className="text-xs font-medium">
+                    {points}{hasProAccess ? "" : " free"} credits remaining
                 </p>
                 <p className="text-xs text-muted-foreground">
                     Resets in {" "}{resetTime}
@@ -49,8 +48,8 @@ export const Usage = ({ points, msBeforeNext }: Props) => {
                 asChild
                 variant="outline"
                 size="sm"
-                className="ml-auto">
-                <Link href="/pricing"><CrownIcon /> Upgrade</Link>
+                className="ml-auto h-11 px-2 text-xs md:h-8">
+                <Link href="/pricing">View plans</Link>
             </Button>
             )}
         </div>

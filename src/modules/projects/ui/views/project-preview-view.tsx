@@ -19,6 +19,6 @@ export function ProjectPreviewView({projectId}:{projectId:string}) {
   </main>;
   if(!query.data.fragment)return <main role="status" className="flex h-dvh items-center justify-center p-6 text-sm">Your preview will appear after the first version finishes.</main>;
   return <main className="h-dvh w-full overflow-hidden">
-    <FragmentWeb key={query.data.fragment.id} data={query.data.fragment} projectId={projectId} />
+    <FragmentWeb key={query.data.fragment.id} data={query.data.fragment} projectId={projectId} standalone />
   </main>;
 }

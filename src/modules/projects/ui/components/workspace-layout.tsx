@@ -17,7 +17,7 @@ interface WorkspaceLayoutProps {
     code: ReactNode;
 }
 
-/** Single workspace tree: panels never alter the toolbar or canvas geometry. */
+/** Each pane owns its header, so resizing never detaches the canvas controls. */
 export function WorkspaceLayout({ projectMenu, actions, chat, preview, code }: WorkspaceLayoutProps) {
     const [canvasView, setCanvasView] = useState<CanvasView>("preview");
     const [mobileView, setMobileView] = useState<MobileView>("chat");
@@ -35,31 +35,35 @@ export function WorkspaceLayout({ projectMenu, actions, chat, preview, code }: W
         setMobileView(next);
     };
     return (
-        <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-sidebar" data-testid="project-workspace">
-            <header className="flex h-14 shrink-0 items-center gap-2 px-3" aria-label="Project toolbar">
-                <div className="flex min-w-0 flex-1 items-center md:w-[35%] md:flex-none md:pr-4">{projectMenu}</div>
-                <div className="flex min-w-0 items-center gap-2 md:flex-1">
-                    <div className="hidden items-center gap-1 rounded-lg border bg-background/50 p-1 md:flex" role="group" aria-label="Canvas view">
-                        <Button size="sm" variant={canvasView === "preview" ? "secondary" : "ghost"} className="h-7 gap-2 shadow-none"
-                            aria-pressed={canvasView === "preview"} onClick={() => chooseView("preview")}><EyeIcon className="size-4" />Preview</Button>
-                        <Button size="sm" variant={canvasView === "code" ? "secondary" : "ghost"} className="h-7 gap-2 shadow-none"
-                            aria-pressed={canvasView === "code"} onClick={() => chooseView("code")}><CodeIcon className="size-4" />Code</Button>
-                    </div>
-                    <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div>
-                </div>
-            </header>
+        <div className="project-workspace flex h-dvh min-h-0 flex-col overflow-hidden bg-sidebar" data-testid="project-workspace">
+            {!desktop && <header className="flex h-14 shrink-0 items-center gap-2 px-3" aria-label="Project toolbar">
+                <div className="flex min-w-0 flex-1 items-center">{projectMenu}</div>
+                <div className="flex shrink-0 items-center gap-1">{actions}</div>
+            </header>}
             <div className="min-h-0 flex-1" data-testid="workspace-panels">
                 <ResizablePanelGroup direction="horizontal" className="h-full">
-                    <ResizablePanel defaultSize={35} minSize={25} maxSize={55}
-                        className={cn("flex min-h-0 flex-col", view === "chat" ? "" : "hidden md:flex")}>
+                    <ResizablePanel id="conversation" order={1} defaultSize={35} minSize={25} maxSize={55}
+                        className={cn("flex min-h-0 min-w-0 flex-col", view === "chat" ? "" : "hidden md:flex")}>
+                        {desktop && <header className="flex h-14 shrink-0 items-center gap-2 px-4" aria-label="Project toolbar">
+                            {projectMenu}
+                        </header>}
                         <section className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Project conversation">
                             {chat}
                         </section>
                     </ResizablePanel>
-                    <ResizableHandle className="hidden w-1 bg-transparent md:flex" />
-                    <ResizablePanel defaultSize={65} minSize={45}
-                        className={cn("min-h-0 pb-3 pr-3 pl-3 md:pl-0", view === "chat" ? "hidden md:block" : "")}>
-                        <main className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-background"
+                    <ResizableHandle aria-label="Resize conversation and canvas" className="hidden w-2 bg-transparent hover:bg-border/40 md:flex" />
+                    <ResizablePanel id="canvas" order={2} defaultSize={65} minSize={45}
+                        className={cn("flex min-h-0 min-w-0 flex-col px-3 pb-3 md:pl-0", view === "chat" ? "hidden md:flex" : "")}>
+                        {desktop && <header className="flex h-14 shrink-0 items-center justify-between gap-3" aria-label="Canvas toolbar">
+                            <div className="flex min-w-0 items-center gap-1" role="group" aria-label="Canvas view">
+                                <Button size="sm" variant={canvasView === "preview" ? "secondary" : "ghost"} className="h-8 gap-2 rounded-lg shadow-none"
+                                    aria-pressed={canvasView === "preview"} onClick={() => chooseView("preview")}><EyeIcon className="size-4" />Preview</Button>
+                                <Button size="sm" variant={canvasView === "code" ? "secondary" : "ghost"} className="h-8 gap-2 rounded-lg shadow-none"
+                                    aria-pressed={canvasView === "code"} onClick={() => chooseView("code")}><CodeIcon className="size-4" />Code</Button>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">{actions}</div>
+                        </header>}
+                        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background"
                             aria-label={view === "code" ? "Code workspace" : "Website preview workspace"}
                             data-testid="workspace-canvas">
                             {desktop === null ? null : view === "code" ? code : view === "preview" ? preview : null}
