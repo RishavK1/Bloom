@@ -8,6 +8,8 @@ import z from "zod";
 import { TRPCError } from "@trpc/server";
 import { createGenerationService } from "@/lib/generations";
 import { dispatchGeneration } from "@/lib/generation-dispatch";
+import { lockPublishingProject } from "@/lib/publishing";
+import { ACTIVE_PUBLISH_STATUSES } from "@/lib/publish-policy";
 import { GENERATION_FREE_POINTS, GENERATION_PRO_POINTS, GenerationRequestError } from "@/lib/generation-policy";
 import { createAgent } from "@inngest/agent-kit";
 
@@ -220,10 +222,15 @@ getOne : protectedProcedure
             // sandbox ids, so the sandboxes have to be released first.
             await releaseProjectPreviews({ projectId: input.id });
 
-            await prisma.project.delete({
-                where: {
-                    id: input.id,
+            await prisma.$transaction(async tx => {
+                await lockPublishingProject(tx, input.id);
+                const site = await tx.publishedSite.findUnique({ where: { projectId: input.id } });
+                if (site?.providerProjectId || (site && await tx.publishRun.findFirst({
+                    where: { siteId: site.id, status: { in: ACTIVE_PUBLISH_STATUSES } }, select: { id: true },
+                }))) {
+                    throw new TRPCError({ code: "CONFLICT", message: "Unpublish the website and finish any hosting operation before deleting this project." });
                 }
+                await tx.project.delete({ where: { id: input.id, userId: ctx.auth.userId } });
             });
 
             return { success: true };

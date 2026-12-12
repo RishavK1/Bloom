@@ -1,25 +1,15 @@
 import { ProjectForm } from "@/modules/home/ui/components/project-form";
 import { ProjectsList } from "@/modules/home/ui/components/projects-list";
-import Image from "next/image";
 
 const Page = () => {
   return (
-    <div className="flex flex-col max-w-5xl mx-auto w-full px-4">
-      <section className="space-y-4 sm:space-y-6 py-[12vh] sm:py-[16vh] 2xl:py-48">
-        <div className="flex flex-col items-center">
-          <Image
-            src="/logo.svg"
-            alt="Logo"
-            width={40}
-            height={40}
-            className="hidden sm:block"
-          />
+    <div className="mx-auto flex w-full max-w-5xl flex-col">
+      <section className="mx-auto w-full max-w-3xl space-y-8 py-16 sm:py-24">
+        <div className="space-y-3">
+          <h1 className="text-balance text-center text-3xl font-semibold tracking-tight sm:text-4xl">What do you want to build?</h1>
+          <p className="text-center text-base text-foreground">Describe your website. Build it with Bloom.</p>
         </div>
-        <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-center">Build Something with Bloom</h1>
-        <p className="text-base sm:text-lg md:text-xl text-muted-foreground text-center px-2">Create apps and websites by chatting with AI</p>
-        <div className="max-w-3xl mx-auto w-full">
-          <ProjectForm />
-        </div>
+        <ProjectForm />
       </section>
       <ProjectsList/>
     </div>

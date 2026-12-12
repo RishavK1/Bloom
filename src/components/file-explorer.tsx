@@ -99,7 +99,7 @@ export const FileExplorer = ({ files }: FileExplorerProps) => {
     const [copied, setCopied] = useState(false);
     const [selectedFiles, setSelectedFiles] = useState<string | null>(() => {
         const fileKeys = Object.keys(files);
-        return fileKeys.length > 0 ? fileKeys[0] : null;
+        return fileKeys.includes("app/page.tsx") ? "app/page.tsx" : fileKeys[0] ?? null;
     });
     const treeData = useMemo(() => {
         return convertFilesToTreeItems(files);
@@ -108,7 +108,7 @@ export const FileExplorer = ({ files }: FileExplorerProps) => {
     const handleFileSelect = useCallback((
         filePath: string
     ) => {
-        if (files[filePath]) {
+        if (Object.hasOwn(files, filePath)) {
             setSelectedFiles(filePath);
         }
     }, [files]);
@@ -129,7 +129,7 @@ export const FileExplorer = ({ files }: FileExplorerProps) => {
                 defaultSize={isMobile ? 35 : 30}
                 minSize={isMobile ? 15 : 30}
                 maxSize={isMobile ? 60 : undefined}
-                className="bg-sidebar"
+                className="min-h-0 overflow-auto bg-sidebar"
             >
                 <TreeView
                     data={treeData}
@@ -141,15 +141,16 @@ export const FileExplorer = ({ files }: FileExplorerProps) => {
             <ResizableHandle className="hover:bg-primary transition-colors" />
             <ResizablePanel defaultSize={isMobile ? 65 : 70} minSize={isMobile ? 30 : 50} >
                 {
-                    selectedFiles && files[selectedFiles] ? (
-                        <div className="h-full w-full flex flex-col">
-                            <div className="border-b bg-sidebar px-4 py-2 flex justify-between items-center gap-x-2">
+                    selectedFiles && Object.hasOwn(files, selectedFiles) ? (
+                        <div className="flex h-full min-h-0 min-w-0 flex-col">
+                            <div className="flex h-12 shrink-0 items-center justify-between gap-x-2 border-b bg-sidebar px-4">
                                 <FileBreadcrumb filePath={selectedFiles} />
                                 <Hint text="Copied to clipboard" side="bottom">
                                     <Button
                                         variant="outline"
                                         size="icon"
-                                        className="ml-auto"
+                                        className="ml-auto size-8 shrink-0"
+                                        aria-label={copied ? "File copied" : "Copy file"}
                                         onClick={handleCopy}
                                         disabled={copied}
 
@@ -158,7 +159,7 @@ export const FileExplorer = ({ files }: FileExplorerProps) => {
                                     </Button>
                                 </Hint>
                             </div>
-                            <div className="flex overflow-auto">
+                            <div className="flex min-h-0 flex-1 overflow-auto">
                                 <CodeView
                                     code={files[selectedFiles]}
                                     lang={getLanguageFromFileExplorer(selectedFiles)}

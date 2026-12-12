@@ -89,25 +89,25 @@ export const ProjectCard = ({ project }: ProjectCardProps) => {
             <div className="relative group">
                 <Button
                     variant="outline"
-                    className="font-normal h-auto justify-start w-full text-start p-5 hover:shadow-md hover:border-primary/20 transition-all duration-200"
+                    className="h-auto w-full justify-start rounded-xl bg-background p-4 pr-16 text-start font-normal shadow-none hover:bg-accent"
                     asChild
                 >
                     <Link href={`/projects/${project.id}`}>
                         <div className="flex items-center gap-x-4 w-full">
-                            <div className="shrink-0 p-2 rounded-lg bg-orange-50 dark:bg-orange-950/20 group-hover:bg-orange-100 dark:group-hover:bg-orange-950/40 transition-colors">
-                                <Image src="/logo.svg" alt="Logo" width={24} height={24} className="object-contain" />
+                            <div className="shrink-0">
+                                <Image src="/logo.svg" alt="" width={24} height={24} className="object-contain" />
                             </div>
                             <div className="flex flex-col min-w-0 flex-1">
-                                <h3 className="truncate font-semibold text-base">{project.name}</h3>
-                                <p className="text-xs text-muted-foreground">{formatDistanceToNow(project.updatedAt, { addSuffix: true })}</p>
+                                <h3 className="truncate text-sm font-medium" title={project.name}>{project.name}</h3>
+                                <p className="text-xs text-foreground">{formatDistanceToNow(project.updatedAt, { addSuffix: true })}</p>
                             </div>
                         </div>
                     </Link>
                 </Button>
-                <div className="absolute top-2 right-2 hidden sm:block sm:opacity-0 sm:group-hover:opacity-100 transition-opacity pointer-events-auto" onClick={(e) => e.stopPropagation()}>
+                <div className="absolute right-2 top-2" onClick={(e) => e.stopPropagation()}>
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-accent">
+                            <Button variant="ghost" size="icon" className="size-11">
                                 <MoreVerticalIcon className="h-4 w-4" />
                                 <span className="sr-only">Project actions</span>
                             </Button>
@@ -119,7 +119,6 @@ export const ProjectCard = ({ project }: ProjectCardProps) => {
                             </DropdownMenuItem>
                             <DropdownMenuItem 
                                 onClick={() => setShowDeleteDialog(true)}
-                                className="text-red-600 focus:text-red-600"
                             >
                                 <Trash2Icon className="h-4 w-4 mr-2" />
                                 Delete
@@ -143,7 +142,7 @@ export const ProjectCard = ({ project }: ProjectCardProps) => {
                         <AlertDialogAction
                             onClick={handleDelete}
                             disabled={deleteProject.isPending}
-                            className="bg-red-600 hover:bg-red-700"
+                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                         >
                             {deleteProject.isPending ? "Deleting..." : "Delete"}
                         </AlertDialogAction>
@@ -155,13 +154,14 @@ export const ProjectCard = ({ project }: ProjectCardProps) => {
             <Dialog open={showRenameDialog} onOpenChange={setShowRenameDialog}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>Rename Project</DialogTitle>
+                        <DialogTitle>Rename project</DialogTitle>
                         <DialogDescription>
                             Enter a new name for your project
                         </DialogDescription>
                     </DialogHeader>
                     <form onSubmit={handleRename}>
                         <Input
+                            aria-label="Project name"
                             value={newName}
                             onChange={(e) => setNewName(e.target.value)}
                             placeholder="Project name"
@@ -185,4 +185,3 @@ export const ProjectCard = ({ project }: ProjectCardProps) => {
         </>
     )
 }
-

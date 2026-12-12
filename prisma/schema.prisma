@@ -20,6 +20,7 @@ model Project {
 
   messages Message[]
   runs     GenerationRun[]
+  publishedSite PublishedSite?
 }
 
 enum MessageRole {
@@ -75,6 +76,66 @@ model Fragment {
 
   baseForRuns GenerationRun[] @relation("RunBaseFragment")
   share       FragmentShare?
+  publishRuns PublishRun[]
+}
+
+enum PublishAction {
+  PUBLISH
+  UNPUBLISH
+}
+
+enum PublishStatus {
+  QUEUED
+  PREPARING
+  REVIEW_REQUIRED
+  SUBMITTING
+  BUILDING
+  VERIFYING
+  READY
+  FAILED
+  UNKNOWN
+  UNPUBLISHING
+  UNPUBLISHED
+}
+
+model PublishedSite {
+  id                String   @id @default(uuid())
+  projectId         String   @unique
+  project           Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resourceVersion   Int      @default(0)
+  providerProjectId String?  @unique
+  liveUrl           String?
+  liveFragmentId    String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  runs              PublishRun[]
+}
+
+model PublishRun {
+  id                   String        @id @default(uuid())
+  siteId               String
+  site                 PublishedSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  userId               String
+  requestId            String
+  fragmentId           String?
+  fragment             Fragment?     @relation(fields: [fragmentId], references: [id], onDelete: SetNull)
+  action               PublishAction
+  status               PublishStatus @default(QUEUED)
+  bundle               Json?
+  contentHash          String?
+  lockHash             String?
+  providerDeploymentId String?       @unique
+  deploymentUrl        String?
+  errorCode            String?
+  startedAt            DateTime?
+  finishedAt           DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  @@unique([userId, requestId])
+  @@index([siteId, createdAt])
+  @@index([fragmentId])
+  @@index([status, updatedAt])
 }
 
 model FragmentShare {

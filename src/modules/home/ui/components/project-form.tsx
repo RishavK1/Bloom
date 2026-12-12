@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import TextAreaAutosize from "react-textarea-autosize";
-import { ArrowUpIcon, Loader2Icon, SparklesIcon } from "lucide-react";
+import { ArrowUpIcon, Loader2Icon, SlidersHorizontalIcon } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
@@ -42,19 +42,20 @@ export const ProjectForm = () => {
             router.push(`/projects/${data.id}`);
         },
         onError: (error) => {
-            toast.error(error.message);
-
-            if(error.data?.code === "UNAUTHORIZED"){
+            if (error.data?.code === "UNAUTHORIZED") {
                 clerk.openSignIn();
+                return;
             }
-            if(error.data?.code === "TOO_MANY_REQUESTS") {
+            if (error.data?.code === "TOO_MANY_REQUESTS") {
                 router.push("/pricing");
+                return;
             }
+            toast.error(error.message);
         }
     }))
-    const onSubmit = async (values: z.infer<typeof formSchema>) => {
+    const onSubmit = (values: z.infer<typeof formSchema>) => {
         request.current = submissionKey(request.current, values.value);
-        await createProject.mutateAsync({
+        createProject.mutate({
             value: values.value,
             requestId: request.current.id,
         });
@@ -80,106 +81,101 @@ export const ProjectForm = () => {
             toast.success("Prompt updated in input");
             setIsEnhancing(false);
         },
-        onError: () => {
-            toast.error("Failed to enhance prompt");
+        onError: (error) => {
+            if (error.data?.code === "UNAUTHORIZED") {
+                clerk.openSignIn();
+            } else {
+                toast.error("Failed to enhance prompt");
+            }
             setIsEnhancing(false);
         }
     }));
 
-    const handleEnhance = async () => {
+    const handleEnhance = () => {
         const currentValue = form.getValues("value");
         if (!currentValue.trim()) {
             toast.error("Please enter a prompt first");
             return;
         }
         setIsEnhancing(true);
-        await enhancePrompt.mutateAsync({ prompt: currentValue });
+        enhancePrompt.mutate({ prompt: currentValue });
     };
 
     const isPending = createProject.isPending;
-    const isButtonDisabled = isPending || !form.formState.isValid;
+    const isButtonDisabled = isPending || isEnhancing || !form.formState.isValid;
     return (
         <Form {...form}>
             <section className="space-y-6">
-            <form
-                onSubmit={form.handleSubmit(onSubmit)}
-                className={cn(
-                    "relative border p-4 pt-1 rounded-xl bg-sidebar dark:bg-sidebar transition-all",
-                    isFocused && "shadow-xs",
-                )}
-            >
-                <FormField
-                    control={form.control}
-                    name="value"
-                    render={({ field }) => (
-                        <TextAreaAutosize
-                            {...field}
-                            disabled={isPending}
-                            onFocus={() => setIsFocused(true)}
-                            onBlur={() => setIsFocused(false)}
-                            minRows={2}
-                            maxRows={8}
-                            className="pt-4 resize-none border-none w-full outline-none bg-transparent"
-                            placeholder="What do you want to build?"
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                                    e.preventDefault();
-                                    form.handleSubmit(onSubmit)(e);
-                                }
-                            }}
-                        />
+                <form
+                    onSubmit={form.handleSubmit(onSubmit)}
+                    className={cn(
+                        "relative rounded-xl border bg-background p-4",
+                        isFocused && "border-foreground ring-1 ring-foreground",
                     )}
-                />
-                <div className="flex gap-x-2 items-end justify-between pt-2">
-                    <div className="text-[10px] text-muted-foreground font-mono">
-                        <kbd className="mt-auto pointer-events-none inline-flex h-5 
-                        select-none items-center gap-1 rounded-border bg-muted px-1.5 font-mono
-                        text-[10px] font-medium text-muted-foreground
-                         ">
-                            <span>&#8984;</span>Enter
-                        </kbd>
-                        &nbsp;to send
+                >
+                    <FormField
+                        control={form.control}
+                        name="value"
+                        render={({ field }) => (
+                            <TextAreaAutosize
+                                {...field}
+                                disabled={isPending}
+                                onFocus={() => setIsFocused(true)}
+                                onBlur={() => { field.onBlur(); setIsFocused(false); }}
+                                minRows={3}
+                                maxRows={8}
+                                className="w-full resize-none border-none bg-transparent text-base outline-none placeholder:text-foreground/80"
+                                aria-label="Describe your website"
+                                placeholder="A portfolio for my photography, with a gallery and a contact page…"
+                                onKeyDown={(e) => {
+                                    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !isButtonDisabled) {
+                                        e.preventDefault();
+                                        form.handleSubmit(onSubmit)(e);
+                                    }
+                                }}
+                            />
+                        )}
+                    />
+                    <div className="flex items-end justify-between gap-x-2 pt-2">
+                        <p className="text-xs text-foreground">Ctrl / ⌘ + Enter to send</p>
+                        <div className="flex gap-x-2">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={handleEnhance}
+                                disabled={isPending || isEnhancing || !form.getValues("value").trim()}
+                                className="size-11 rounded-lg"
+                                aria-label="Improve prompt"
+                                title="Enhance prompt with AI"
+                            >
+                                {isEnhancing ? (
+                                    <Loader2Icon className="size-4 motion-safe:animate-spin" />
+                                ) : (
+                                    <SlidersHorizontalIcon className="size-4" />
+                                )}
+                            </Button>
+                            <Button
+                                disabled={isButtonDisabled}
+                                className="size-11 rounded-lg"
+                                aria-label={isPending ? "Creating project" : "Create project"}>
+                                {
+                                    isPending ?
+                                        <Loader2Icon className="size-4 motion-safe:animate-spin" />
+                                        :
+                                        <ArrowUpIcon className="size-4" />
+                                }
+                            </Button>
+                        </div>
                     </div>
-                    <div className="flex gap-x-2">
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={handleEnhance}
-                            disabled={isPending || isEnhancing || !form.getValues("value").trim()}
-                            className="size-8 rounded-full"
-                            title="Enhance prompt with AI"
-                        >
-                            {isEnhancing ? (
-                                <Loader2Icon className="size-4 animate-spin" />
-                            ) : (
-                                <SparklesIcon className="size-4" />
-                            )}
+                </form>
+                <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:justify-center" aria-label="Starting ideas">
+                    {PROJECT_TEMPLATES.map((template) => (
+                        <Button key={template.title} type="button" variant="outline" size="sm" className="h-11 whitespace-normal rounded-lg bg-transparent px-3 text-center font-normal md:h-8 md:whitespace-nowrap" disabled={isPending || isEnhancing} onClick={() => onSelect(template.prompt)}>
+                            {template.title}
                         </Button>
-                        <Button
-                            disabled={isButtonDisabled}
-                            className={cn(
-                                "size-8 rounded-full",
-                                isButtonDisabled && "bg-muted-foreground border"
-                            )}>
-                            {
-                                isPending ?
-                                    <Loader2Icon className="size-4 animate-spin" />
-                                    :
-                                    <ArrowUpIcon className="size-4" />
-                            }
-                        </Button>
-                    </div>
+                    ))}
                 </div>
-            </form>
-            <div className="flex-wrap justify-center gap-2 hidden md:flex max-w-3xl">
-                {PROJECT_TEMPLATES.map((template) => (
-                    <Button key={template.title} variant="outline" size="sm" className="bg-white dark:bg-sidebar" onClick={()=>onSelect(template.prompt)}>
-                        {template.emoji}
-                        {template.title}
-                    </Button>
-                ))}
-            </div>
             </section>
         </Form>
     )

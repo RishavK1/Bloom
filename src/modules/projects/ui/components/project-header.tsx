@@ -41,12 +41,12 @@ export const ProjectHeader = ({ projectId }: Props) => {
     const { theme, setTheme } = useTheme();
 
     return (
-        < header className=" p-2 flex items-center justify-between border-2" >
+        <div className="flex min-w-0 items-center">
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                     <Button variant="ghost"
                         size="sm"
-                        className="focus-visible:ring-0 hover:bg-transparent hover:opacity-75 trasition-opacity pl-2! max-w-full">
+                        className="h-11 max-w-full gap-2 px-1 text-left md:h-8">
                         <Image src="/logo.svg" alt="logo" width={18} height={18} className="shrink-0" />
                         <span className="text-sm font-medium truncate">{project.name}</span>
                         <ChevronDownIcon className="shrink-0" />
@@ -56,10 +56,11 @@ export const ProjectHeader = ({ projectId }: Props) => {
                     <DropdownMenuItem asChild>
                         <Link href="/">
                             <ChevronLeftIcon />
-                            <span>Go to Dashboard</span>
+                            <span>Back to projects</span>
                         </Link>
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
+                    <DropdownMenuItem asChild><Link href="/pricing">Plans and credits</Link></DropdownMenuItem>
                     <DropdownMenuSub>
                         <DropdownMenuSubTrigger className="gap-2">
                             <SunMoonIcon className="size-4 text-muted-foreground" />
@@ -84,7 +85,7 @@ export const ProjectHeader = ({ projectId }: Props) => {
                     <DropdownMenuSeparator />
                 </DropdownMenuContent>
             </DropdownMenu>
-        </header >
+        </div>
 
     )
 };

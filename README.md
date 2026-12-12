@@ -329,6 +329,25 @@ Every generated fragment includes one-click actions:
    - Go to Inngest Dashboard
    - Sync your production URL: `https://your-app.vercel.app/api/inngest`
 
+### Website publishing (optional)
+
+Publishing deploys a selected version as its own Vercel project. It stays
+disabled unless every server-side variable below is set:
+
+```bash
+BLOOM_PUBLISHING_ENABLED=1
+BLOOM_VERCEL_PUBLISH_TOKEN=your-scoped-team-token
+BLOOM_VERCEL_TEAM_ID=team_...
+BLOOM_VERCEL_CONTROL_PROJECT_ID=prj_...   # Bloom's own project, never a generated site
+BLOOM_PUBLISH_APPROVED_LOCKS=<sha256>,<sha256>
+```
+
+Bloom uses one hosting account for generated websites; visitors never connect
+their own Vercel account. Each site gets an isolated project with no Git
+connection and no Bloom environment variables. A lockfile hash must be approved
+in `BLOOM_PUBLISH_APPROVED_LOCKS` before its dependencies are installed, and
+unpublishing deletes the hosting project so old deployment URLs stop resolving.
+
 ### Database Setup
 
 Use any PostgreSQL provider:

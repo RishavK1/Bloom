@@ -79,9 +79,7 @@ export const MessagesContainer = ({ projectId, activeFragment, setActiveFragment
                     <div ref={bottonRef} />
                 </div>
             </div>
-            <div className="relative p-2 pt-1">
-                <div className="absolute -top-6 left-0 right-0 h-6 bg-gradient-to-b from-transparent
-                to-background/70 pointer-events-none" />
+            <div className="shrink-0 p-3 pt-2">
                 <MessageForm
                     projectId={projectId}
                     activeFragmentId={activeFragment?.id ?? null}
