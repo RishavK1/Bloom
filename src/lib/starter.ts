@@ -3,7 +3,7 @@ import manifest from "./starter/package.json";
 import lock from "./starter/package-lock.json";
 import type { SandboxHandle } from "./ports/sandbox";
 import { auditDependencies } from "./dependency-audit";
-import { REVIEWED_STARTER_LOCK_HASH } from "./starter-approval";
+import { REVIEWED_STARTER_LOCK_HASH, STARTER_OUTPUT_DIRECTORY } from "./starter-approval";
 
 const manifestText = JSON.stringify(manifest, null, 2) + "\n";
 const lockText = JSON.stringify(lock, null, 2) + "\n";
@@ -18,7 +18,7 @@ export function starterFiles(): Record<string, string> {
   return {
     "package.json": manifestText,
     "package-lock.json": lockText,
-    "next.config.ts": `import type { NextConfig } from "next";\nconst config: NextConfig = { distDir: "dist" };\nexport default config;\n`,
+    "next.config.ts": `import type { NextConfig } from "next";\nconst config: NextConfig = { distDir: ${JSON.stringify(STARTER_OUTPUT_DIRECTORY)} };\nexport default config;\n`,
     "postcss.config.mjs": `export default { plugins: { "@tailwindcss/postcss": {} } };\n`,
     "tsconfig.json": JSON.stringify({
       compilerOptions: {
