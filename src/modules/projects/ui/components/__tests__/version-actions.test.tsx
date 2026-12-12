@@ -30,6 +30,15 @@ describe("version sharing consent", () => {
     fireEvent.click(create);
     expect(mocks.create).toHaveBeenCalledWith({ fragmentId: "version", allowSourceSharing: true });
   });
+  it("opens sharing in a floating dialog instead of adding a workspace row", () => {
+    const view = render(<VersionActions fragment={fragment} />);
+    fireEvent.click(screen.getByRole("button", { name: "Share source" }));
+    const dialog = screen.getByRole("dialog", { name: "Share source" });
+    expect(dialog).toHaveAttribute("data-slot", "popover-content");
+    expect(view.container).not.toContainElement(dialog);
+    expect(screen.queryByRole("button", { name: "Export ZIP" })).toBeNull();
+    expect(screen.queryByText("Selected page")).toBeNull();
+  });
   it("allows revocation without re-authorizing publication", () => {
     mocks.active = true;
     render(<VersionActions fragment={fragment} />);

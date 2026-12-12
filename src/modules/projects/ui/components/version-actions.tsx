@@ -1,17 +1,22 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Fragment } from "@prisma/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CopyIcon, LinkIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useTRPC } from "@/trpc/client";
 
+/** A toolbar trigger only. The sharing UI is portalled, never a workspace row. */
 export function VersionActions({ fragment }: { fragment: Fragment }) {
     const trpc = useTRPC();
     const client = useQueryClient();
+    const titleId = useId();
+    const consentId = useId();
+    const linkId = useId();
     const [open, setOpen] = useState(false);
     const [consent, setConsent] = useState(false);
     const [link, setLink] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
-    const [exporting, setExporting] = useState(false);
     const [error, setError] = useState("");
     const input = { fragmentId: fragment.id };
     const status = useQuery(trpc.fragments.shareStatus.queryOptions(input, { enabled: open }));
@@ -29,76 +34,68 @@ export function VersionActions({ fragment }: { fragment: Fragment }) {
             void client.invalidateQueries(trpc.fragments.shareStatus.queryOptions(input));
         },
     }));
-    const download = async () => {
-        setError("");
-        setExporting(true);
-        try {
-            const response = await fetch(`/api/fragments/${encodeURIComponent(fragment.id)}/export`);
-            if (!response.ok) throw new Error("Source export failed. Please try again.");
-            const blob = await response.blob();
-            const url = URL.createObjectURL(blob);
-            const anchor = document.createElement("a");
-            anchor.href = url;
-            anchor.download = "bloom-source.zip";
-            document.body.append(anchor);
-            anchor.click();
-            anchor.remove();
-            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Source export failed.");
-        } finally { setExporting(false); }
-    };
     const pending = create.isPending || revoke.isPending;
     const failure = error || create.error?.message || revoke.error?.message || status.error?.message;
     return (
-        <section className="shrink-0 border-b" aria-label="Selected version actions">
-            <div className="flex flex-wrap items-center gap-2 px-4 py-2">
-                <p className="min-w-0 flex-1 truncate text-sm font-medium" title={fragment.title}>{fragment.title}</p>
-                <Button variant="outline" size="sm" className="min-h-11 md:min-h-8" onClick={download} disabled={exporting}>
-                    {exporting ? "Exporting…" : "Export ZIP"}
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+                <Button variant="ghost" size="sm" className="h-11 px-3 md:h-8" aria-label="Share source">
+                    Share
                 </Button>
-                <Button variant="outline" size="sm" className="min-h-11 md:min-h-8" aria-expanded={open} onClick={() => setOpen(!open)}>
-                    Share source
-                </Button>
-            </div>
-            {open && (
-                <div className="max-h-[50dvh] space-y-3 overflow-y-auto border-t p-4">
-                    <p className="max-w-2xl text-sm">
-                        Anyone with this link can read and copy this version&apos;s source for 30 days.
-                        Chat history is not shared. This does not deploy the website.
-                        Review your source for embedded secrets first. A new link replaces the previous one.
-                    </p>
-                    <label className="flex min-h-11 max-w-2xl items-center gap-3 text-sm">
-                        <input type="checkbox" className="accent-primary" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-                        I want to share this source with anyone who has the link.
-                    </label>
-                    <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="outline" className="min-h-11 md:min-h-8" disabled={!consent || pending || status.isPending || status.isError}
-                            onClick={() => { setError(""); create.mutate({ ...input, allowSourceSharing: true }); }}>
-                            {create.isPending ? "Creating link…" : status.data?.active ? "Replace share link" : "Create share link"}
-                        </Button>
-                        {(status.data?.active || link) && (
-                            <Button size="sm" variant="outline" className="min-h-11 md:min-h-8" disabled={pending}
-                                onClick={() => revoke.mutate(input)}>
-                                {revoke.isPending ? "Revoking…" : "Revoke link"}
-                            </Button>
-                        )}
-                    </div>
-                    {link && (
-                        <div className="flex max-w-2xl flex-wrap items-center gap-2">
-                            <label htmlFor="version-share-link" className="text-sm">Share link</label>
-                            <input id="version-share-link" className="h-11 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm"
-                                value={link} readOnly onFocus={(event) => event.target.select()} />
-                            <Button size="sm" variant="outline" className="min-h-11 md:min-h-8" onClick={async () => {
-                                try { await navigator.clipboard.writeText(link); setCopied(true); }
-                                catch { setError("Could not copy the link. Select and copy it manually."); }
-                            }}>{copied ? "Copied" : "Copy link"}</Button>
-                        </div>
-                    )}
-                    <p className="max-w-2xl text-sm">Revocation stops future access through this link. It cannot recall copies already saved.</p>
+            </PopoverTrigger>
+            <PopoverContent
+                align="end" sideOffset={12} aria-labelledby={titleId}
+                className="w-96 max-w-[calc(100vw-2rem)] space-y-4 rounded-xl p-5 data-[state=open]:animate-none data-[state=closed]:animate-none"
+            >
+                <div className="flex items-center justify-between gap-3">
+                    <h2 id={titleId} className="text-base font-semibold">Share source</h2>
+                    <Button variant="ghost" size="icon" className="size-8" aria-label="Close sharing" onClick={() => setOpen(false)}><XIcon className="size-4" /></Button>
                 </div>
-            )}
-            {failure && <p role="alert" className="px-4 pb-3 text-sm">{failure}</p>}
-        </section>
+                <p className="text-sm leading-relaxed">
+                    Give someone read-only access to this version&apos;s code. Your conversation stays private.
+                </p>
+                <div className="flex items-center gap-3 rounded-lg border bg-muted/30 p-3">
+                    <LinkIcon className="size-4 shrink-0" aria-hidden="true" />
+                    <div className="min-w-0">
+                        <p className="text-sm font-medium">{status.isPending ? "Checking link…" : status.data?.active ? "Link enabled" : "Only you have access"}</p>
+                        <p className="text-xs leading-relaxed">Links expire after 30 days</p>
+                    </div>
+                </div>
+                {!link && (
+                    <label htmlFor={consentId} className="flex min-h-11 cursor-pointer items-start gap-3 text-sm leading-relaxed">
+                        <input id={consentId} type="checkbox" className="mt-1 size-4 shrink-0 accent-primary" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+                        Anyone with the link may read and copy this source. I have checked it for secrets.
+                    </label>
+                )}
+                {link && (
+                    <div className="space-y-2">
+                        <label htmlFor={linkId} className="text-sm font-medium">Share link</label>
+                        <div className="flex gap-2">
+                            <input id={linkId} className="h-10 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm" value={link} readOnly onFocus={(event) => event.target.select()} />
+                            <Button size="icon" variant="outline" className="size-10" aria-label={copied ? "Link copied" : "Copy share link"} onClick={async () => {
+                                try { await navigator.clipboard.writeText(link); setCopied(true); }
+                                catch { setError("Select and copy the link manually."); }
+                            }}><CopyIcon className="size-4" /></Button>
+                        </div>
+                        <p role="status" className="text-xs">{copied ? "Link copied." : "Only people with this link can open it."}</p>
+                    </div>
+                )}
+                {failure && <p role="alert" className="text-sm">{failure}</p>}
+                <div className="flex items-center justify-between gap-3 border-t pt-4">
+                    {status.data?.active || link ? (
+                        <Button size="sm" variant="ghost" disabled={pending} onClick={() => revoke.mutate(input)}>
+                            {revoke.isPending ? "Revoking…" : "Revoke link"}
+                        </Button>
+                    ) : <span className="text-xs">Source only, not a live website</span>}
+                    {!link && (
+                        <Button size="sm" variant="outline" disabled={!consent || pending || status.isPending || status.isError}
+                            onClick={() => { setError(""); create.mutate({ ...input, allowSourceSharing: true }); }}>
+                            {create.isPending ? "Creating…" : status.data?.active ? "Replace share link" : "Create share link"}
+                        </Button>
+                    )}
+                </div>
+                <p className="text-xs leading-relaxed">Revoking a link cannot recall copies already saved.</p>
+            </PopoverContent>
+        </Popover>
     );
 }

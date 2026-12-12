@@ -28,7 +28,7 @@ interface TreeViewProps {
 
 export const TreeView = ({ data, value, onSelect }: TreeViewProps) => {
     return (
-        <SidebarProvider>
+        <SidebarProvider className="h-full min-h-0">
             <Sidebar collapsible="none" className="w-full ">
                 <SidebarContent>
                     <SidebarGroup>
