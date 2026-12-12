@@ -1,4 +1,5 @@
 import type { PublishStatus } from "@prisma/client";
+import { REVIEWED_STARTER_LOCK_HASH } from "./starter-approval";
 
 export const ACTIVE_PUBLISH_STATUSES: PublishStatus[] = [
   "QUEUED", "PREPARING", "SUBMITTING", "BUILDING", "VERIFYING", "UNKNOWN", "UNPUBLISHING",
@@ -11,6 +12,8 @@ export class PublishError extends Error {
 export const PUBLISH_ERRORS: Record<string, string> = {
   CAPTURE_FAILED: "This version could not be packaged. Generate a new version and try again.",
   REVIEW_REQUIRED: "This version's dependencies need a hosting security review before they can run.",
+  DEPENDENCIES_VULNERABLE: "This version has dependency security findings. Generate an updated version before publishing.",
+  DEPENDENCY_CHECK_UNAVAILABLE: "Dependency security checks are temporarily unavailable. Please try again later.",
   CONFIGURATION_REQUIRED: "Website hosting has not been configured yet.",
   BUILD_FAILED: "Vercel could not build this version. Your previous published website is unchanged.",
   PROVIDER_LIMIT: "Vercel's hosting limit was reached. Your previous published website is unchanged.",
@@ -27,7 +30,7 @@ export function publishingConfig() {
   const configured = process.env.BLOOM_PUBLISHING_ENABLED === "1" && Boolean(token && teamId && controlProjectId);
   return {
     configured, token, teamId, controlProjectId,
-    approvedLocks: new Set((process.env.BLOOM_PUBLISH_APPROVED_LOCKS ?? "").split(",").filter(hash => /^[a-f0-9]{64}$/.test(hash))),
+    approvedLocks: new Set([REVIEWED_STARTER_LOCK_HASH, ...(process.env.BLOOM_PUBLISH_APPROVED_LOCKS ?? "").split(",").filter(hash => /^[a-f0-9]{64}$/.test(hash))]),
   };
 }
 export function providerProjectName(siteId: string, resourceVersion: number) {

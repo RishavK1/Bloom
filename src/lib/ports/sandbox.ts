@@ -25,6 +25,7 @@ export class SandboxNotFoundError extends Error {
 }
 
 export interface SandboxRunOptions {
+  timeoutMs?: number;
   onStdout?: (data: string) => void;
   onStderr?: (data: string) => void;
 }
@@ -36,6 +37,8 @@ export interface SandboxListOptions {
 
 export interface SandboxHandle {
   readonly id: string;
+  /** Fixed provider-owned repair of legacy template ownership, never an AI command. */
+  prepareManagedWorkspace(): Promise<void>;
   getUrl(port: number): string;
   writeFiles(files: Record<string, string>): Promise<void>;
   removeFiles(paths: readonly string[]): Promise<void>;

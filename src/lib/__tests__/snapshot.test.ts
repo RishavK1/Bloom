@@ -29,6 +29,16 @@ describe("shouldExcludeSnapshotPath", () => {
     expect(shouldExcludeSnapshotPath("package.json")).toBe(false);
     expect(shouldExcludeSnapshotPath("public/robots.txt")).toBe(false);
   });
+  it("does not treat a compiler cache as missing application source", async () => {
+    expect(shouldExcludeSnapshotPath("tsconfig.tsbuildinfo")).toBe(true);
+    const sandbox=await sandboxWithFiles({"app/page.tsx":"page","tsconfig.tsbuildinfo":"x".repeat(1024)});
+    expect(await captureSnapshot(sandbox,{maxFileBytes:100})).toMatchObject({complete:true,files:{"app/page.tsx":"page"},skipped:[]});
+  });
+  it("excludes package-manager caches and their private logs from snapshots", async () => {
+    expect(shouldExcludeSnapshotPath(".npm/_logs/install.log")).toBe(true);
+    const sandbox=await sandboxWithFiles({"app/page.tsx":"page",".npm/_cacache/blob":"x".repeat(1024)});
+    expect(await captureSnapshot(sandbox,{maxFileBytes:100})).toMatchObject({complete:true,files:{"app/page.tsx":"page"},skipped:[]});
+  });
 });
 
 describe("captureSnapshot", () => {

@@ -93,6 +93,7 @@ export function createFakeSandboxPort(
   function makeHandle(state: FakeSandboxState): SandboxHandle {
     return {
       id: state.id,
+      async prepareManagedWorkspace() {},
       getUrl(port: number) {
         return `https://${state.id}-${port}.fake.e2b.test`;
       },

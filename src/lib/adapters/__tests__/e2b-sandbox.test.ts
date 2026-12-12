@@ -21,6 +21,9 @@ const mocks = vi.hoisted(() => {
 
   return {
     NotFoundError: class extends Error {},
+    CommandExitError: class extends Error {
+      exitCode=1; stdout="compiler diagnostics"; stderr="build error";
+    },
     sandbox,
     files,
     commands,
@@ -35,6 +38,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("e2b", () => ({
   NotFoundError: mocks.NotFoundError,
+  CommandExitError: mocks.CommandExitError,
   FileType: { FILE: "file", DIR: "dir" },
   Sandbox: mocks.Sandbox,
 }));
@@ -119,6 +123,29 @@ describe("e2bSandboxPort", () => {
       stderr: "warn",
       exitCode: 2,
     });
+  });
+  it("limits legacy-template repair to a fixed provider-owned command", async () => {
+    mocks.commands.run.mockResolvedValueOnce({exitCode:0,stdout:"",stderr:""});
+    const handle=await e2bSandboxPort.create("bloom-template");
+    await handle.prepareManagedWorkspace();
+    expect(mocks.commands.run).toHaveBeenCalledWith(
+      expect.stringContaining("chown -hR -P user:user /home/user"),
+      {user:"root",timeoutMs:30000},
+    );
+    expect(mocks.commands.run).toHaveBeenCalledWith(
+      expect.stringContaining("https://nodejs.org/dist/v22.24.0"),
+      {user:"user",timeoutMs:90000},
+    );
+  });
+  it("normalizes a provider command exit without swallowing transport errors", async () => {
+    const handle=await e2bSandboxPort.create("bloom-template");
+    mocks.commands.run.mockRejectedValueOnce(new mocks.CommandExitError("exit status 1"));
+    await expect(handle.run("typecheck",{timeoutMs:90000})).resolves.toEqual({
+      exitCode:1,stdout:"compiler diagnostics",stderr:"build error",
+    });
+    expect(mocks.commands.run).toHaveBeenCalledWith(expect.stringContaining("typecheck"),expect.objectContaining({timeoutMs:90000}));
+    mocks.commands.run.mockRejectedValueOnce(new Error("transport offline"));
+    await expect(handle.run("typecheck")).rejects.toThrow("transport offline");
   });
 
   it("lists files recursively without descending into excluded directories", async () => {
