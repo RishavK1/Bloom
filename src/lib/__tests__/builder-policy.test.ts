@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assertBuilderPath, BUILDER_INSTRUCTIONS } from "../builder-policy";
+import { PROMPT } from "../../prompt";
 
 describe("builder boundary", () => {
   it.each(["app/page.tsx", "app/components/task-card.tsx", "lib/utils.ts", "app/globals.css"])("allows application source %s", path => {
@@ -18,5 +19,12 @@ describe("builder boundary", () => {
     expect(BUILDER_INSTRUCTIONS).toContain("localStorage");
     expect(BUILDER_INSTRUCTIONS).toContain("Never install");
     expect(BUILDER_INSTRUCTIONS).toContain("Do not claim");
+  });
+  it("does not contradict the builder contract with old install or decorative UI examples", () => {
+    expect(PROMPT).not.toContain("npm install");
+    expect(PROMPT).not.toContain("terminal(");
+    expect(PROMPT).not.toContain("bg-gradient");
+    expect(PROMPT).not.toContain("Use emojis");
+    expect(PROMPT).not.toContain("15.3.3");
   });
 });

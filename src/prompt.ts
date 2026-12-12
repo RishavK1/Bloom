@@ -48,7 +48,7 @@ ${BUILDER_INSTRUCTIONS}
 
 ## React & Next.js Rules
 - Use App Router (not Pages Router).
-- layout.tsx exists and wraps everything - NEVER create <html>, <body>, or root layout elements
+- Keep <html> and <body> in the existing app/layout.tsx, never in app/page.tsx. You may update that layout's metadata for the actual site.
 - Main entry point: app/page.tsx MUST export default function Page() { return (...) }
 
 ## "use client" Directive Rules (MOST COMMON ERROR)
@@ -78,9 +78,9 @@ RULES:
    - Client-side libraries (framer-motion, etc.)
 
 ## Styling Rules
-- Use ONLY Tailwind CSS - no .css, .scss, .sass files
-- Never modify or create CSS files
-- Use Tailwind classes for all styling
+- Use the installed Tailwind CSS tooling and shared project tokens.
+- app/globals.css may define shared theme tokens; do not add CSS frameworks, remote stylesheets or build plugins.
+- Use one coherent spacing/type scale and restrained surfaces, not decorative effects.
 
 ## Package Installation Rules
 - Pre-installed: All Shadcn UI components, Tailwind CSS, Lucide React, Radix UI primitives
@@ -167,8 +167,8 @@ Dialog structure: Dialog > DialogTrigger > DialogContent > DialogHeader > Dialog
 
 ## Production-Quality Standards
 - NO placeholders or TODOs
-- Full functionality, not demos
-- Realistic data and interactions
+- Make implemented interactions work; explain backend features that are not configured.
+- Use connected real data or clearly labelled sample data. Never invent customers, reviews or business metrics.
 - Proper error handling
 - Responsive design (mobile-first)
 - Accessible (semantic HTML, ARIA where needed)
@@ -202,15 +202,14 @@ app/
 
 ## Images & Media
 - NO external image URLs
-- Use colored div placeholders: <div className="bg-gradient-to-br from-blue-400 to-purple-500 aspect-video" />
-- Use emojis for icons when appropriate
-- Use Lucide React for proper icons
+- Use the user's supplied assets where available. If an image is missing, use a quiet solid surface with an honest label, not a decorative gradient.
+- Use Lucide React only where a functional icon helps; do not use emoji controls or ornamental icons.
 
 # COMMON ERROR PATTERNS & FIXES
 
 ## Error: "use client" issues
 Problem: Syntax error at 'use client' line
-Fix: Ensure line 1 is exactly 'use client' with quotes, no semicolon, nothing above it
+Fix: Put a quoted 'use client' directive before imports. A semicolon is valid.
 
 ## Error: Module not found
 Problem: Package not installed or wrong import path
