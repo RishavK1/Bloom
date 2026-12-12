@@ -42,19 +42,20 @@ export const ProjectForm = () => {
             router.push(`/projects/${data.id}`);
         },
         onError: (error) => {
-            toast.error(error.message);
-
-            if(error.data?.code === "UNAUTHORIZED"){
+            if (error.data?.code === "UNAUTHORIZED") {
                 clerk.openSignIn();
+                return;
             }
-            if(error.data?.code === "TOO_MANY_REQUESTS") {
+            if (error.data?.code === "TOO_MANY_REQUESTS") {
                 router.push("/pricing");
+                return;
             }
+            toast.error(error.message);
         }
     }))
-    const onSubmit = async (values: z.infer<typeof formSchema>) => {
+    const onSubmit = (values: z.infer<typeof formSchema>) => {
         request.current = submissionKey(request.current, values.value);
-        await createProject.mutateAsync({
+        createProject.mutate({
             value: values.value,
             requestId: request.current.id,
         });
@@ -80,20 +81,24 @@ export const ProjectForm = () => {
             toast.success("Prompt updated in input");
             setIsEnhancing(false);
         },
-        onError: () => {
-            toast.error("Failed to enhance prompt");
+        onError: (error) => {
+            if (error.data?.code === "UNAUTHORIZED") {
+                clerk.openSignIn();
+            } else {
+                toast.error("Failed to enhance prompt");
+            }
             setIsEnhancing(false);
         }
     }));
 
-    const handleEnhance = async () => {
+    const handleEnhance = () => {
         const currentValue = form.getValues("value");
         if (!currentValue.trim()) {
             toast.error("Please enter a prompt first");
             return;
         }
         setIsEnhancing(true);
-        await enhancePrompt.mutateAsync({ prompt: currentValue });
+        enhancePrompt.mutate({ prompt: currentValue });
     };
 
     const isPending = createProject.isPending;

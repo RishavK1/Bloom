@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@clerk/nextjs", () => ({ useClerk: () => ({ openSignIn: mocks.openSignIn }) }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/trpc/client", () => ({
   useTRPC: () => ({
     projects: {
@@ -20,6 +21,7 @@ vi.mock("@/trpc/client", () => ({
 }));
 import { ProjectForm } from "../project-form";
 import { PROJECT_TEMPLATES } from "../../../constants";
+import { toast } from "sonner";
 
 describe("homepage creation controls", () => {
   afterEach(cleanup);
@@ -52,5 +54,13 @@ describe("homepage creation controls", () => {
     await user.click(screen.getByRole("button", { name: "Improve prompt" }));
     await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue("A clear website prompt"));
     expect(mocks.create).not.toHaveBeenCalled();
+  });
+  it("opens sign-in instead of showing a raw server error to a signed-out visitor", async () => {
+    mocks.create.mockRejectedValue(Object.assign(new Error("Not authenticated"), { data: { code: "UNAUTHORIZED" } }));
+    const user = setup();
+    await user.type(screen.getByRole("textbox", { name: "Describe your website" }), "A bakery site");
+    await user.click(screen.getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(mocks.openSignIn).toHaveBeenCalledOnce());
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
