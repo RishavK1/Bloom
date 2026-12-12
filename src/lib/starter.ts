@@ -18,7 +18,7 @@ export function starterFiles(): Record<string, string> {
   return {
     "package.json": manifestText,
     "package-lock.json": lockText,
-    "next.config.ts": `import type { NextConfig } from "next";\nconst config: NextConfig = { distDir: ${JSON.stringify(STARTER_OUTPUT_DIRECTORY)} };\nexport default config;\n`,
+    "next.config.ts": `import type { NextConfig } from "next";\nconst host = process.env.BLOOM_PREVIEW_HOST;\nconst config: NextConfig = { distDir: ${JSON.stringify(STARTER_OUTPUT_DIRECTORY)}, ...(host ? { allowedDevOrigins: [host] } : {}) };\nexport default config;\n`,
     "postcss.config.mjs": `export default { plugins: { "@tailwindcss/postcss": {} } };\n`,
     "tsconfig.json": JSON.stringify({
       compilerOptions: {
@@ -54,9 +54,11 @@ export async function installStarter(sandbox: SandboxHandle) {
 
 /** Restart the template's old preview against the reviewed dependencies. */
 export async function startStarterPreview(sandbox: SandboxHandle) {
+  const host=new URL(sandbox.getUrl(3000)).hostname;
+  if (!/^[a-zA-Z0-9.-]+$/.test(host)) throw new Error("Invalid preview hostname.");
   const result = await sandbox.run(
     "cd /home/user && " +
-    "(NEXT_TELEMETRY_DISABLED=1 nohup node node_modules/next/dist/bin/next dev --turbopack --hostname 0.0.0.0 > /tmp/bloom-preview.log 2>&1 < /dev/null &)",
+    `(NEXT_TELEMETRY_DISABLED=1 BLOOM_PREVIEW_HOST='${host}' nohup node node_modules/next/dist/bin/next dev --turbopack --hostname 0.0.0.0 > /tmp/bloom-preview.log 2>&1 < /dev/null &)`,
   );
   if (result.exitCode !== 0) throw new Error("The reviewed website preview could not be started.");
 }

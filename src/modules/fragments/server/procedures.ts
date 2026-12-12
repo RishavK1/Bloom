@@ -5,8 +5,15 @@ import { ensurePreview } from "@/lib/previews";
 import { prisma } from "@/lib/db";
 import { createSharesService } from "@/lib/shares";
 import { createTRPCRouter, protectedProcedure } from "@/trpc/init";
+import { latestProjectPreview } from "@/lib/project-preview";
 
 export const fragmentsRouter = createTRPCRouter({
+    latestPreview: protectedProcedure.input(z.object({projectId:z.string().min(1)}))
+        .query(async ({input,ctx})=>{
+            const result=await latestProjectPreview(prisma,input.projectId,ctx.auth.userId);
+            if(!result)throw new TRPCError({code:"NOT_FOUND",message:"Project not found"});
+            return result;
+        }),
     shareStatus: protectedProcedure
         .input(z.object({ fragmentId: z.string().min(1) }))
         .query(async ({ input, ctx }) => {

@@ -373,6 +373,21 @@ immutable snapshot, and reports a live URL only after provider, alias and public
 marker verification. Later edits stay private until republishing. Unpublishing
 deletes the hosting project so old deployment URLs stop resolving.
 
+### Interactive preview links
+
+The editor's preview address and open-in-new-tab action use the owner-only
+`/preview/<projectId>` page. This stable page resolves the latest completed
+version, updates when a new version finishes, and wakes/rebuilds its sandbox
+without changing the link. An old raw E2B URL is a disposable provider address,
+not a permanent preview link. Old saved versions remain selectable inside the editor.
+
+Generated JavaScript stays in a separate-origin sandbox iframe, not on Bloom's
+authenticated origin. The managed dev server allows only its exact provider
+hostname for Next.js development resources, so hydration and interaction work
+without a broad cross-origin bypass. Preview updates do not publish anything.
+Preview and production `localStorage` are separate browser storage; shared app
+data requires a configured backend.
+
 ### Database Setup
 
 Use any PostgreSQL provider:
