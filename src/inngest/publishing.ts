@@ -1,4 +1,5 @@
 import { inngest } from "@/inngest/client";
+import { PUBLICATION_RECOVERY_CRON } from "@/inngest/recovery-schedules";
 import { prisma } from "@/lib/db";
 import { publishRuntime } from "@/lib/publish-runtime";
 import { createPublishingService } from "@/lib/publishing";
@@ -28,10 +29,16 @@ export const publishWebsiteFunction = inngest.createFunction({
   });
 });
 
-/** Provider status is reconciled even when the owner closes their browser. */
+/**
+ * Provider status is reconciled even when the owner closes their browser.
+ * Publishing itself stays immediate: the request event starts the run, and the
+ * status query refreshes an in-flight provider read on demand. This is the
+ * background fallback only, so every 5 minutes is enough and costs two Inngest
+ * executions per tick instead of 2,880 per day.
+ */
 export const publicationRecoveryFunction = inngest.createFunction({
   id: "publication-recovery", retries: 0, concurrency: 1,
-}, { cron: "* * * * *" }, async ({ step }) => {
+}, { cron: PUBLICATION_RECOVERY_CRON }, async ({ step }) => {
   await step.run("reconcile-publications", async () => {
     const runtime = publishRuntime();
     if (!runtime) return;

@@ -3,11 +3,18 @@ import { createGenerationService } from "@/lib/generations";
 import { dispatchGeneration } from "@/lib/generation-dispatch";
 import { e2bSandboxPort } from "@/lib/adapters/e2b-sandbox";
 import { inngest } from "./client";
+import { GENERATION_RECOVERY_CRON } from "./recovery-schedules";
 
-/** Bounded outbox delivery and terminalization for workers lost to a crash. */
+/**
+ * Bounded outbox delivery and terminalization for workers lost to a crash.
+ * Runs every 10 minutes: a queued run stays redeliverable for 30 minutes and a
+ * running run is only considered stranded after 2 hours, so this cadence still
+ * recovers both well inside their windows. Each tick costs two Inngest
+ * executions (one run plus one step) on the free quota.
+ */
 export const generationRecoveryFunction = inngest.createFunction(
   { id: "generation-recovery", retries: 2, concurrency: 1 },
-  { cron: "*/5 * * * *" },
+  { cron: GENERATION_RECOVERY_CRON },
   async ({ step }) => {
     const now = Date.now();
     const pending = await step.run("find-stranded-generations", () =>
