@@ -7,6 +7,7 @@ import { MessageForm } from "./message-form";
 import { Fragment } from "@prisma/client";
 import { MessageLoading } from "./message-loading";
 import { RetryGeneration } from "./retry-generation";
+import { hasActiveGeneration, MESSAGE_POLL_INTERVAL_MS } from "../polling";
 
 interface Props {
     projectId: string;
@@ -23,7 +24,11 @@ export const MessagesContainer = ({ projectId, activeFragment, setActiveFragment
     const { data: messages } = useSuspenseQuery(trpc.messages.getMany.queryOptions({
         projectId: projectId,
     },{
-        refetchInterval: 5000, // 5 seconds todo
+        // Poll quickly only while a run is active. Once it settles, stop until the
+        // next submission or window focus, so an idle tab costs no function calls.
+        refetchInterval: query => hasActiveGeneration(query.state.data) ? MESSAGE_POLL_INTERVAL_MS : false,
+        refetchIntervalInBackground: false,
+        refetchOnWindowFocus: "always",
     }));
     useEffect(() => {
         const lastAssistantMessage = messages.findLast(
