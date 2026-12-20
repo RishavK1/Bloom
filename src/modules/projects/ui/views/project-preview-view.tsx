@@ -4,13 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useTRPC } from "@/trpc/client";
 import { FragmentWeb } from "../components/fragment-web";
 import { Button } from "@/components/ui/button";
+import { PREVIEW_POLL_INTERVAL_MS } from "../polling";
 
 /** Stable owner-only URL; the isolated iframe follows completed versions, not in-flight writes. */
 export function ProjectPreviewView({projectId}:{projectId:string}) {
   const trpc=useTRPC();
   const query=useQuery({
     ...trpc.fragments.latestPreview.queryOptions({projectId}),
-    refetchInterval:3000,refetchOnWindowFocus:"always",retry:false,
+    refetchInterval:PREVIEW_POLL_INTERVAL_MS,refetchIntervalInBackground:false,refetchOnWindowFocus:"always",retry:false,
   });
   if(query.isPending)return <main role="status" className="flex h-dvh items-center justify-center text-sm">Opening preview…</main>;
   if(query.isError)return <main role="alert" className="flex h-dvh flex-col items-center justify-center gap-4 p-6 text-center">

@@ -13,7 +13,7 @@ describe("stable preview page",()=>{
     const view=render(<ProjectPreviewView projectId="same-project"/>);
     expect(screen.getByTestId("canvas")).toHaveTextContent("same-project:version-1");
     expect(screen.getByTestId("canvas")).toHaveAttribute("data-standalone","true");
-    expect(mocks.options).toMatchObject({refetchInterval:3000,refetchOnWindowFocus:"always",retry:false});
+    expect(mocks.options).toMatchObject({refetchInterval:300000,refetchIntervalInBackground:false,refetchOnWindowFocus:"always",retry:false});
     mocks.state={data:{fragment:{id:"version-2"}}};
     view.rerender(<ProjectPreviewView projectId="same-project"/>);
     expect(screen.getByTestId("canvas")).toHaveTextContent("same-project:version-2");
