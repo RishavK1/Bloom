@@ -29,6 +29,11 @@ export const messagesRouter = createTRPCRouter({
                     run: {
                         select: { id: true, status: true, retryIndex: true, prompt: true },
                     },
+                    // A queued/running generation is attached to the USER input message;
+                    // the result message (and its `run`) only exists once it finishes.
+                    inputRun: {
+                        select: { status: true },
+                    },
                 },
                 orderBy: {
                     updatedAt: "asc"
