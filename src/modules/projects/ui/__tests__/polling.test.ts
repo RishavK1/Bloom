@@ -12,6 +12,17 @@ describe("workspace polling", () => {
         expect(hasActiveGeneration([{ run: { status: "SUCCEEDED" } }, { run: { status: "RUNNING" } }])).toBe(true);
     });
 
+    it("polls while the submitted user message's inputRun is active", () => {
+        expect(hasActiveGeneration([{ run: null, inputRun: null }])).toBe(false);
+        expect(hasActiveGeneration([{ inputRun: { status: "SUCCEEDED" } }])).toBe(false);
+        expect(hasActiveGeneration([{ inputRun: { status: "FAILED" } }])).toBe(false);
+        expect(hasActiveGeneration([{ run: null, inputRun: { status: "QUEUED" } }])).toBe(true);
+        expect(hasActiveGeneration([
+            { run: { status: "SUCCEEDED" } },
+            { run: null, inputRun: { status: "RUNNING" } },
+        ])).toBe(true);
+    });
+
     it("keeps idle polling off and preview refresh infrequent", () => {
         expect(MESSAGE_POLL_INTERVAL_MS).toBe(3000);
         expect(PREVIEW_POLL_INTERVAL_MS).toBe(300000);

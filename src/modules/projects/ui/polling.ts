@@ -7,7 +7,13 @@ export const PREVIEW_POLL_INTERVAL_MS = 5 * 60 * 1000;
 const ACTIVE_RUN_STATUSES = new Set(["QUEUED", "RUNNING"]);
 
 export function hasActiveGeneration(
-    messages: ReadonlyArray<{ run?: { status: string } | null }> | undefined
+    messages: ReadonlyArray<{
+        run?: { status: string } | null;
+        inputRun?: { status: string } | null;
+    }> | undefined
 ): boolean {
-    return Boolean(messages?.some(message => message.run && ACTIVE_RUN_STATUSES.has(message.run.status)));
+    return Boolean(messages?.some(message =>
+        (message.run && ACTIVE_RUN_STATUSES.has(message.run.status)) ||
+        (message.inputRun && ACTIVE_RUN_STATUSES.has(message.inputRun.status))
+    ));
 }
